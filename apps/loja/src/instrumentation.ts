@@ -10,6 +10,10 @@ export async function register() {
   const { releaseExpiredReservations } = await import("@skale/db/stock");
   const db = createDb(url);
 
+  const { startOrderWorkers } = await import("./lib/jobs");
+  // Sem a fila a loja continua vendendo; os avisos ficam gravados para depois.
+  startOrderWorkers().catch((error: unknown) => console.error("Falha ao iniciar a fila de avisos", error));
+
   setInterval(() => {
     releaseExpiredReservations(db).catch((error: unknown) => {
       console.error("Falha ao encerrar reservas vencidas", error);

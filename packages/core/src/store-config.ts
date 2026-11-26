@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shippingConfigSchema, type ShippingConfig } from "./shipping";
 
 /**
  * Configuração de uma loja, lida de `store_settings`. Nada específico de cliente
@@ -68,6 +69,7 @@ const ruleSettings = {
   "pricing.pix_discount_bps": basisPoints,
   "pricing.card_surcharge_bps": basisPoints,
   "stock.unit": stockUnit,
+  "shipping.config": shippingConfigSchema,
   "checkout.reservation_ttl_minutes": positiveInt,
 };
 
@@ -89,6 +91,7 @@ export type StoreConfig = {
   /** Padrão para produtos novos; cada produto guarda a própria unidade. */
   stockUnit: z.output<typeof stockUnit>;
   reservationTtlMinutes: number;
+  shipping: ShippingConfig;
   warnings: string[];
 };
 
@@ -133,6 +136,7 @@ export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}
     },
     stockUnit: read("stock.unit") ?? { symbol: "un", scale: 1, min: 1, step: 1, singleLot: false },
     reservationTtlMinutes: read("checkout.reservation_ttl_minutes") ?? 30,
+    shipping: read("shipping.config") ?? shippingConfigSchema.parse({}),
     warnings,
   };
 }
@@ -174,7 +178,7 @@ type LoaderOptions = {
 export function createStoreConfigLoader({ fetchSettings, ttlMs, env, now = Date.now }: LoaderOptions) {
   let cached: { config: Promise<StoreConfig>; expiresAt: number } | undefined;
 
-  return function load(): Promise<StoreConfig> {
+  function load(): Promise<StoreConfig> {
     if (cached && now() < cached.expiresAt) return cached.config;
     const config = fetchSettings().then((rows) => {
       const parsed = parseStoreConfig(rows, env);
@@ -187,5 +191,11 @@ export function createStoreConfigLoader({ fetchSettings, ttlMs, env, now = Date.
       if (cached === entry) cached = undefined;
     });
     return config;
+  }
+
+  /** Depois de gravar uma mudança, para ela aparecer na hora. */
+  load.reset = () => {
+    cached = undefined;
   };
+  return load;
 }

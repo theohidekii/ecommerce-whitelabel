@@ -9,5 +9,9 @@ coverage/
 !.env.example
 # Código de referência (somente leitura, fora do build)
 _referencia/
+# Cópias do banco (dados de clientes)
+backups/
+*.dump
+
 # Ferramentas locais
 .claude/

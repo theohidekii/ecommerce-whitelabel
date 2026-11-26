@@ -11,10 +11,13 @@ import { listRelatedProducts } from "@skale/db/catalog";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ActionForm } from "@/components/action-form";
 import { ProductGrid } from "@/components/product-grid";
 import { ProductImage } from "@/components/product-image";
+import { field, primaryButton } from "@/components/ui";
 import { getProduct } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
+import { addItemAction } from "../../carrinho/actions";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<SearchParams> };
 
@@ -143,6 +146,26 @@ export default async function ProductPage({ params, searchParams }: Props) {
               </p>
             )}
           </div>
+
+          {available(variant) && (
+            <ActionForm key={variant.id} action={addItemAction} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="variantId" value={variant.id} />
+              <input type="hidden" name="scale" value={product.unitScale} />
+              <label className="space-y-1">
+                <span className="block text-sm font-medium">Quantidade ({product.unitSymbol})</span>
+                <input
+                  name="quantity"
+                  inputMode="decimal"
+                  required
+                  defaultValue={quantity(product.minQuantity).replace(` ${product.unitSymbol}`, "").replaceAll(".", "")}
+                  className={`${field} w-32!`}
+                />
+              </label>
+              <button type="submit" className={primaryButton}>
+                Adicionar ao carrinho
+              </button>
+            </ActionForm>
+          )}
 
           <dl className="divide-y divide-border border-y border-border text-sm">
             {attributes.map(([label, value]) => (

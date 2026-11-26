@@ -77,7 +77,7 @@ Resultado: **24 tabelas** em `public` (18 portadas + 6 novas), 2 visões
 | O webhook aplica qualquer status recebido: um evento atrasado pode regredir um pedido pago. | `persistPayment` | Dias 8–9: máquina de estados. |
 | Cupom: um uso por cliente logado; o uso só é contado quando o pagamento é aprovado. | `CouponApplicationService`, `recordCouponUse` | Dia 6. |
 | Convidado que paga ganha conta automática com senha temporária por e-mail. | `PedidoObserver`, `GuestToUserConversionService` | Dia 8. |
-| Pedido que entra em `pendente` agenda aviso de carrinho abandonado em 30 min. | `PedidoObserver` | Dia 9 (n8n). |
+| Pedido que entra em `pendente` agenda aviso de carrinho abandonado em 30 min. | `PedidoObserver` | Dia 9: e-mail da própria loja (n8n removido). |
 | Webhook com assinatura inválida em produção. | `docs/mercado-pago-webhook-backlog.md` | Dia 8: testar com pagamento real. |
 
 ## Unidade de venda
@@ -91,7 +91,7 @@ guia descreve, use escala 100, mínimo 50, passo 10 e lote único. Veja o README
 
 Por padrão não há desconto nem acréscimo. Cada loja liga o que quiser em `store_settings`:
 `pricing.pix_discount_bps` e `pricing.card_surcharge_bps` (100 = 1%). O pedido guarda os dois
-valores em `pix_discount_cents` e `card_surcharge_cents`. O cálculo entra no Dia 6.
+valores em `pix_discount_cents` e `card_surcharge_cents`. O cálculo está em `packages/core/src/pricing.ts`.
 
 ## Decisões em aberto
 

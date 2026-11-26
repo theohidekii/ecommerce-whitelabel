@@ -33,6 +33,12 @@ describe("store_settings", () => {
     });
   });
 
+  it("apaga as chaves pedidas", async () => {
+    await saveStoreSettings(client, [{ key: "contact.phone", value: "1" }]);
+    await saveStoreSettings(client, [], ["contact.phone"]);
+    expect((await listStoreSettings(client)).map((r) => r.key)).not.toContain("contact.phone");
+  });
+
   it("não faz nada com uma lista vazia", async () => {
     await expect(saveStoreSettings(client, [])).resolves.toBeUndefined();
   });

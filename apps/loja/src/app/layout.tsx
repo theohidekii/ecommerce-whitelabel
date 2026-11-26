@@ -2,6 +2,9 @@ import { themeCssVariables } from "@skale/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
+import { countCartItems } from "@skale/db/cart";
+import { getCartToken } from "@/lib/cart";
+import { getDb } from "@/lib/db";
 import { getStoreConfig } from "@/lib/store-config";
 import "./globals.css";
 
@@ -18,6 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const store = await getStoreConfig();
+  const cartItems = await countCartItems(getDb(), await getCartToken());
   const { email, phone, whatsapp, address } = store.contact;
   const contacts = [
     email && { label: "E-mail", value: email },
@@ -39,9 +43,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 store.name
               )}
             </Link>
-            <nav aria-label="Principal">
+            <nav aria-label="Principal" className="flex gap-6">
               <Link href="/produtos" className="font-medium hover:underline">
                 Produtos
+              </Link>
+              <Link href="/carrinho" className="font-medium hover:underline">
+                Carrinho{cartItems > 0 && ` (${cartItems})`}
               </Link>
             </nav>
           </div>

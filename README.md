@@ -1,46 +1,53 @@
 # E-commerce white-label
 
 Modelo de loja virtual para reaproveitar entre clientes. O código é o mesmo para todos; cada
-cliente tem **um banco** e **um deploy** próprios. Nome, cores, textos, contato e regras de preço e
-corte ficam no banco, nunca no código.
+cliente tem **um banco** e **um deploy** próprios. Nome, cores, textos, contato e regras de preço,
+quantidade e frete ficam no banco, nunca no código.
 
 > **A unidade de venda é escolhida por cliente**: unidade, metro, quilo ou outra. Escolha antes de
 > cadastrar produtos: veja [Unidade de venda](#unidade-de-venda).
 
-> **Ainda não dá para vender com esta versão.** Ela mostra o catálogo; carrinho, pagamento e painel
-> ainda não existem.
+> **Antes de vender de verdade**, faça uma compra real de ponta a ponta. Pagamento, frete, e-mail,
+> fotos e Turnstile foram testados só com serviços simulados: veja
+> [Antes do primeiro cliente](#antes-do-primeiro-cliente).
 
 ## Sumário
 
-1. [O que já funciona](#o-que-já-funciona)
+1. [O que o modelo faz](#o-que-o-modelo-faz)
 2. [Requisitos](#requisitos)
 3. [Começar na sua máquina](#começar-na-sua-máquina)
 4. [Banco de dados](#banco-de-dados)
 5. [Variáveis de ambiente](#variáveis-de-ambiente)
 6. [Configurar a loja](#configurar-a-loja)
 7. [Unidade de venda](#unidade-de-venda)
-8. [Cadastrar produtos](#cadastrar-produtos)
-9. [Estoque](#estoque)
-10. [Fotos](#fotos)
-11. [Publicar](#publicar)
-12. [Novo cliente: passo a passo](#novo-cliente-passo-a-passo)
-13. [Desenvolvimento](#desenvolvimento)
-14. [Problemas comuns](#problemas-comuns)
+8. [Frete](#frete)
+9. [Pagamento](#pagamento)
+10. [E-mails](#e-mails)
+11. [Painel](#painel)
+12. [Produtos, fotos e estoque](#produtos-fotos-e-estoque)
+13. [Segurança](#segurança)
+14. [Cópia do banco](#cópia-do-banco)
+15. [Publicar](#publicar)
+16. [Novo cliente: passo a passo](#novo-cliente-passo-a-passo)
+17. [Antes do primeiro cliente](#antes-do-primeiro-cliente)
+18. [Desenvolvimento](#desenvolvimento)
+19. [Problemas comuns](#problemas-comuns)
 
-## O que já funciona
+## O que o modelo faz
 
-| Parte | Estado |
+| Área | O que há |
 |---|---|
-| Estrutura do banco, com estoque protegido contra saldo negativo e venda dupla | Pronto |
-| Configuração e tema por cliente | Pronto |
-| Vitrine: início, listagem com filtros e busca, página do produto | Pronto |
-| Envio de fotos para o Cloudflare R2 | Pronto, ainda não testado em um bucket real |
-| Estoque pelo terminal: entrada, perda, ajuste e bloqueio de lotes | Pronto |
-| Reserva, baixa e devolução de estoque por pedido | Pronto no código; o checkout ainda não existe para acionar |
-| Carrinho, cupons, frete, checkout e pagamento | Falta |
-| Pedidos, e-mails, automações | Falta |
-| Login e painel administrativo | Falta |
-| Backup e proteção contra abuso | Falta |
+| Vitrine | Início, listagem com filtros e busca, página do produto |
+| Carrinho | Visitante, sem cadastro; preço sempre calculado no servidor; cupons |
+| Checkout | CEP (ViaCEP), frete (Melhor Envio ou tabela própria), retirada, frete grátis |
+| Pagamento | Mercado Pago: PIX e cartão, com confirmação por webhook |
+| Pedido | Página de acompanhamento, rastreio, e-mails automáticos e lembrete de pagamento |
+| Estoque | Por lotes, com reserva no checkout e baixa no pagamento, sem saldo negativo |
+| Painel | Pedidos, produtos, fotos, estoque, categorias, cupons, configurações e equipe |
+| Operação | Cópia do banco, limite de tentativas, Turnstile |
+
+Não há conta de cliente, boleto, favoritos na tela, relatórios nem importação por planilha. A lista
+completa está em [docs/portado.md](docs/portado.md).
 
 ## Requisitos
 
@@ -48,7 +55,9 @@ corte ficam no banco, nunca no código.
 - [pnpm](https://pnpm.io) 10 (`corepack enable` já o disponibiliza)
 - PostgreSQL (testado na versão 17)
 - Docker, opcional: para um banco local e para os testes
-- Conta no Cloudflare R2, opcional: para as fotos
+- `pg_dump` no servidor, para a cópia do banco
+- Contas, conforme o cliente usar: Mercado Pago, Cloudflare (R2 e Turnstile), Melhor Envio, um
+  servidor de e-mail (SMTP)
 
 ## Começar na sua máquina
 
@@ -96,21 +105,29 @@ Abra o `.env` e ajuste a linha:
 DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/loja
 ```
 
-**5. Rodar**
+**5. Criar o primeiro usuário do painel**
+
+```powershell
+pnpm admin criar voce@exemplo.com "Seu Nome"
+```
+
+O comando mostra uma senha provisória, uma única vez.
+
+**6. Rodar**
 
 ```powershell
 pnpm dev
 ```
 
-Abra o endereço que aparecer no terminal (normalmente `http://localhost:3000`). A loja sobe vazia,
-com o nome "Minha Loja".
+Abra o endereço que aparecer no terminal (normalmente `http://localhost:3000`) e entre em
+`/entrar`. A loja nasce vazia, com o nome "Minha Loja".
 
 ## Banco de dados
 
 ### A query única: [database/setup.sql](database/setup.sql)
 
 Um só arquivo configura o banco de uma loja nova: tabelas, índices, regras de estoque, fila de
-tarefas e a configuração inicial. Ele roda dentro de uma transação: ou aplica tudo, ou nada.
+avisos e a configuração inicial. Ele roda dentro de uma transação: ou aplica tudo, ou nada.
 
 - Rode **uma única vez**, em um banco **vazio**. Rodar de novo dá erro e não altera nada.
 - Para já nascer com os dados do cliente, copie o arquivo e edite a seção
@@ -148,28 +165,38 @@ Sem `psql`: abra o editor SQL do seu provedor, cole o conteúdo inteiro do arqui
 - Uma reserva não passa do disponível, e a venda não consome a reserva de outro pedido.
 - O total do pedido precisa bater com subtotal, descontos, acréscimo e frete.
 
-A lista de tabelas e decisões está em [docs/inventario-tabelas.md](docs/inventario-tabelas.md).
+A lista de tabelas está em [docs/inventario-tabelas.md](docs/inventario-tabelas.md).
 
 ## Variáveis de ambiente
 
-O `.env` fica na raiz e **nunca** vai para o git.
+O `.env` fica na raiz e **nunca** vai para o git. Cada integração fica desligada enquanto suas
+variáveis estiverem vazias.
 
-| Variável | Para quê | Situação |
-|---|---|---|
-| `DATABASE_URL` | Banco do cliente | **Obrigatória** |
-| `STORE_NAME`, `STORE_DOMAIN` | Reserva, se o banco não definir nome e domínio | Opcional |
-| `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Enviar fotos | Para fotos |
-| `R2_PUBLIC_URL` | Endereço público do bucket, para exibir fotos | Para fotos |
-| `CREDENTIALS_KEY` | Cifrar segredos guardados no banco | Ainda não usada |
-| `MERCADOPAGO_*`, `MELHORENVIO_TOKEN`, `SMTP_*`, `N8N_WEBHOOK_URL` | Integrações futuras | Ainda não usadas |
+| Variável | Para quê |
+|---|---|
+| `DATABASE_URL` | Banco do cliente. **Obrigatória** |
+| `STORE_NAME`, `STORE_DOMAIN` | Reserva, se o banco não definir nome e domínio |
+| `MERCADOPAGO_ACCESS_TOKEN` | Cobrar. Sem ela o checkout fecha o pedido, mas não há como pagar |
+| `MERCADOPAGO_PUBLIC_KEY` | Formulário de cartão |
+| `MERCADOPAGO_WEBHOOK_SECRET` | Conferir os avisos de pagamento |
+| `MERCADOPAGO_WEBHOOK_URL` | Só se o endereço não for `https://<domínio>/api/webhooks/mercado-pago` |
+| `MERCADOPAGO_BASE_URL` | Deixe vazia. Serve para testar contra um servidor simulado |
+| `MELHORENVIO_TOKEN`, `MELHORENVIO_BASE_URL` | Cotação de frete |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | E-mails do pedido |
+| `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_URL` | Fotos |
+| `R2_BACKUP_BUCKET`, `PG_DUMP` | Cópia do banco (bucket **privado**) |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Verificação no checkout e no login |
+| `TRUSTED_PROXIES` | Quantos proxies há na frente do app (padrão 1; com Cloudflare, 2) |
+| `CREDENTIALS_KEY` | Reservada para guardar segredos no banco; ainda não usada |
 
 ## Configurar a loja
 
-Tudo fica na tabela `store_settings`. O site reflete uma mudança em até 1 minuto, sem novo deploy.
+Tudo fica na tabela `store_settings`. Uma mudança feita direto no banco aparece em até 1 minuto;
+pelo painel, na hora.
 
 | Chave | O que faz | Sem a chave |
 |---|---|---|
-| `store.name`, `store.domain` | Nome e domínio | `STORE_NAME`/`STORE_DOMAIN`; nome "Loja" |
+| `store.name`, `store.domain` | Nome e domínio (usado nos e-mails e no webhook) | `STORE_NAME`/`STORE_DOMAIN`; nome "Loja" |
 | `store.logo_url` | Caminho do site (`/logo.png`) ou URL `https` | Mostra o nome |
 | `store.footer_text`, `shipping.policy_text` | Textos do rodapé e de entrega | Ocultos |
 | `contact.email`, `contact.phone`, `contact.whatsapp`, `contact.address` | Contato | Ocultos |
@@ -177,11 +204,11 @@ Tudo fica na tabela `store_settings`. O site reflete uma mudança em até 1 minu
 | `pricing.pix_discount_bps` | Desconto no PIX (100 = 1%) | 0 |
 | `pricing.card_surcharge_bps` | Acréscimo no cartão (100 = 1%) | 0 |
 | `stock.unit` | [Unidade de venda](#unidade-de-venda) dos produtos novos | Por unidade |
+| `shipping.config` | [Frete](#frete) | Não há entrega: o checkout não fecha |
 | `checkout.reservation_ttl_minutes` | Validade da reserva de estoque | 30 |
 
-As taxas de PIX e cartão já são lidas, mas só passam a ser **calculadas** quando o carrinho existir.
-
-### Pelo terminal (recomendado: valida antes de gravar)
+O dono da loja edita nome, textos, contato, taxas, reserva e frete em **Painel → Configurações**.
+Domínio, logo, cores e unidade ficam com quem administra o sistema:
 
 Copie [docs/loja.exemplo.json](docs/loja.exemplo.json), preencha e rode:
 
@@ -201,8 +228,13 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 ```
 
 Os valores são JSON: texto vai entre aspas duplas (`'"texto"'`), número sem elas. Cor ou logo
-inválidos são ignorados, com aviso no log. Regra de preço, unidade ou reserva inválida gera erro na
-loja, para ela nunca usar um número que ninguém escolheu.
+inválidos são ignorados, com aviso no log. Regra de preço, unidade, frete ou reserva inválida gera
+erro na loja, para ela nunca usar um número que ninguém escolheu.
+
+### Preço
+
+O total é: produtos, menos o cupom, menos o desconto do PIX (ou mais o acréscimo do cartão), mais o
+frete. O frete não recebe desconto nem acréscimo. Um produto pode ter o próprio desconto no PIX.
 
 ## Unidade de venda
 
@@ -223,20 +255,119 @@ pode ser menor. A chave `stock.unit` define o padrão da loja:
 | Por metro, mínimo 0,5 m, passos de 10 cm | `{"symbol":"m","scale":100,"min":50,"step":10,"singleLot":true}` | centímetros |
 | Por quilo, mínimo 100 g | `{"symbol":"kg","scale":1000,"min":100,"step":100,"singleLot":false}` | gramas |
 
-Cada produto **copia** esse padrão quando é criado, nas colunas `unit_symbol`, `unit_scale`,
-`min_quantity`, `quantity_step` e `single_lot`. Por isso:
+Cada produto **copia** esse padrão quando é criado. Mudar `stock.unit` depois não altera os
+produtos já cadastrados, e a **escala** de um produto não muda depois que ele tem estoque ou
+pedidos.
 
-- Para um produto diferente do padrão, informe essas colunas na inclusão. Em outra escala, mínimo e
-  passo valem 1 se não forem informados.
-- Mudar `stock.unit` depois **não** altera produtos já cadastrados; atualize-os se precisar.
-- A **escala** de um produto não muda depois que ele tem estoque ou pedidos.
+## Frete
 
-## Cadastrar produtos
+A chave `shipping.config` (editável no painel):
 
-Ainda não há painel. Produtos entram por SQL. Todo produto precisa de **categoria** e de ao menos
-**uma variante**. Preços em **centavos**.
+```json
+{
+  "originZip": "00000000",
+  "services": ["1", "2"],
+  "pickup": { "name": "Retirada na loja", "description": "Combinar horário" },
+  "freeAboveCents": null,
+  "table": [
+    {
+      "id": "economico",
+      "name": "Econômico",
+      "zipFrom": "00000000",
+      "zipTo": "99999999",
+      "days": "5 a 10 dias úteis",
+      "bands": [{ "maxGrams": 1000, "cents": 2500 }, { "maxGrams": 30000, "cents": 6000 }]
+    }
+  ]
+}
+```
 
-Exemplo completo (troque os valores):
+- **Melhor Envio:** usado quando há `MELHORENVIO_TOKEN` e `originZip`. `services` são os ids (1 =
+  PAC, 2 = SEDEX).
+- **Tabela:** usada quando o Melhor Envio falha ou não está configurado. Para cada `id`, vale a
+  primeira linha cuja faixa de CEP e peso sirvam. O peso considerado é o maior entre o real e o
+  cubado.
+- **`pickup`:** `null` desliga a retirada. **`freeAboveCents`:** frete grátis a partir do subtotal.
+
+O pacote é calculado pelos dados de frete de cada produto (peso e altura somados pela quantidade).
+
+## Pagamento
+
+1. No painel do Mercado Pago do cliente, pegue o **Access Token** e a **Public Key**.
+2. Em Webhooks, cadastre `https://<domínio>/api/webhooks/mercado-pago`, evento **Pagamentos**, e
+   copie a chave secreta para `MERCADOPAGO_WEBHOOK_SECRET`. Ela precisa ser da **mesma aplicação e
+   ambiente** do token.
+3. Preencha `store.domain`.
+
+Como funciona:
+
+- O PIX é gerado ao fechar o pedido; o cartão usa o formulário do próprio Mercado Pago, e a loja
+  nunca vê os dados do cartão.
+- Um aviso só é aceito com assinatura válida. O status vem sempre de uma consulta à API.
+- Se o aviso não chegar, a página do pedido consulta o status sozinha enquanto estiver aberta.
+- Pagamento recusado não cancela o pedido: o cliente pode tentar de novo.
+- Aviso atrasado não desfaz um pedido pago.
+- Casos que pedem atenção (pago sem estoque, valor diferente, pago depois de cancelado) aparecem no
+  painel, no resumo e no histórico do pedido.
+- **Cancelar no painel não devolve o dinheiro.** O reembolso é feito no Mercado Pago.
+- Pedido sem pagamento **não é cancelado sozinho**. A reserva de estoque vence; o pedido continua
+  na lista até alguém cancelar.
+
+## E-mails
+
+Com as variáveis `SMTP_*`, o cliente recebe um e-mail quando o pedido é criado, entra em análise, é
+pago, enviado, entregue ou cancelado, e um lembrete 30 minutos depois se ainda não pagou. Se o
+servidor de e-mail falhar, a fila tenta de novo. O link de acompanhamento só aparece com
+`store.domain` preenchido.
+
+## Painel
+
+Em `/admin` (login em `/entrar`).
+
+| Perfil | Acessa |
+|---|---|
+| Administrador | Tudo |
+| Equipe | Só o que receber: produtos e estoque, pedidos, cupons |
+
+```powershell
+pnpm admin criar email@exemplo.com "Nome"
+```
+
+```powershell
+pnpm admin senha email@exemplo.com
+```
+
+`--plataforma` no comando `criar` cria uma conta que o dono da loja não consegue alterar pela tela
+de equipe. Senhas provisórias precisam ser trocadas no primeiro acesso. Cinco erros seguidos
+bloqueiam a conta por 15 minutos. A sessão dura 12 horas.
+
+## Produtos, fotos e estoque
+
+Pelo painel: crie a categoria, depois o produto (com a unidade, o SKU e os dados de frete). Na
+página do produto, inclua variantes (`Cor: Azul`), dê entrada no estoque e envie fotos.
+
+O estoque fica em **lotes**. O saldo é a soma do histórico, que nunca é editado: erros se corrigem
+com um novo lançamento. Com `singleLot`, é usado o menor lote que comporta o item; sem ele, o mais
+antigo primeiro.
+
+Pelo terminal (quantidades na unidade de venda):
+
+| Comando | Para quê |
+|---|---|
+| `pnpm stock entrada SKU QTD [--codigo C] [--lote L] [--local P] [--motivo M]` | Entrada de um lote novo |
+| `pnpm stock listar [SKU]` | Saldo, reservado e disponível por lote |
+| `pnpm stock perda CODIGO QTD --motivo "..."` | Avaria ou extravio |
+| `pnpm stock ajuste CODIGO +QTD --motivo "..."` | Correção de contagem; para diminuir, `-QTD` |
+| `pnpm stock bloquear CODIGO` e `pnpm stock liberar CODIGO` | Tira ou devolve um lote à venda |
+| `pnpm product:images slug-do-produto foto1.jpg foto2.jpg` | Enviar várias fotos |
+
+Fotos: crie um bucket no R2 com endereço público e preencha as variáveis `R2_*`. Aceita JPEG, PNG e
+WebP até 10 MB. A primeira foto vira a capa.
+
+<details>
+<summary>Cadastrar um produto por SQL (para cargas em massa)</summary>
+
+Preços em centavos. Todo produto precisa de categoria e de ao menos uma variante.
 
 <!-- exemplo-produto -->
 ```sql
@@ -257,66 +388,41 @@ SELECT id, 'Produto Exemplo', 'produto-exemplo',
        8                           -- altura que cada unidade soma ao pacote, em mm
 FROM categories WHERE slug = 'categoria-exemplo';
 
--- Variante padrão. Com cores ou tamanhos, crie uma variante por combinação
--- (veja packages/db/seed.sql).
 INSERT INTO product_variants (product_id, sku)
 SELECT id, 'EXEMPLO-1' FROM products WHERE slug = 'produto-exemplo';
 
 COMMIT;
 ```
 
-`slug` usa letras minúsculas, números e hífen.
+</details>
 
-## Estoque
+## Segurança
 
-O estoque fica em **lotes** (uma remessa, caixa ou rolo). O saldo é a soma do histórico, que nunca
-é editado: erros se corrigem com um novo lançamento. No terminal, as quantidades são digitadas na
-unidade de venda:
+- Senhas com scrypt; sessões guardadas só como hash, em cookie `httpOnly`.
+- Limite de tentativas por visitante no login, cupom, frete, pedido e cartão. O limite é por
+  processo: com mais de uma réplica, vale por réplica.
+- `TRUSTED_PROXIES` errado faz o limite valer para o IP errado (todos juntos, ou falsificável).
+- Turnstile no login e no checkout quando as duas chaves estão preenchidas.
+- O endereço da página do pedido (`/pedido/...`) é a chave de acesso: quem tem o link vê o pedido.
+- Use sempre HTTPS em produção.
 
-```powershell
-pnpm stock entrada EXEMPLO-1 30 --codigo LOTE-0001
-```
-
-```powershell
-pnpm stock listar
-```
-
-| Comando | Para quê |
-|---|---|
-| `pnpm stock entrada SKU QTD [--codigo C] [--lote L] [--local P] [--motivo M]` | Entrada de um lote novo |
-| `pnpm stock listar [SKU]` | Saldo, reservado e disponível por lote |
-| `pnpm stock perda CODIGO QTD --motivo "..."` | Avaria ou extravio |
-| `pnpm stock ajuste CODIGO +QTD --motivo "..."` | Correção de contagem; para diminuir, `-QTD` |
-| `pnpm stock bloquear CODIGO` e `pnpm stock liberar CODIGO` | Tira ou devolve um lote à venda |
-| `pnpm stock expirar` | Encerra reservas vencidas (o servidor já faz isso a cada minuto) |
-
-### No checkout (para quem programa)
-
-`packages/db/src/stock.ts` tem o ciclo de estoque de um pedido, ainda sem tela que o acione:
-
-| Momento | Função |
-|---|---|
-| Entrou no checkout | `reserveOrderStock` (tudo ou nada; chamar de novo renova) |
-| Desistiu | `releaseOrderReservations` |
-| Pagamento confirmado | `confirmOrderSale` (repetir não baixa de novo) |
-| Devolução depois de pago | `returnOrderStock` |
-| Cancelamento em qualquer momento | `cancelOrderStock` |
-
-Com `singleLot`, é usado o menor lote que comporta o item, para sobrar menos retalho. Sem ele, o
-mais antigo primeiro. Se o pagamento chegar depois de a reserva vencer, o sistema tenta reservar de
-novo; sem estoque, devolve o erro `insufficient` e o pedido precisa de atendimento.
-
-## Fotos
-
-1. Crie um bucket no Cloudflare R2, com um endereço público (domínio próprio ou `r2.dev`).
-2. Preencha as variáveis `R2_*` no `.env`.
-3. Envie na ordem desejada (JPEG, PNG ou WebP, até 10 MB cada):
+## Cópia do banco
 
 ```powershell
-pnpm product:images produto-exemplo foto1.jpg foto2.jpg
+pnpm backup
 ```
 
-A primeira foto de um produto sem fotos vira a capa.
+Roda o `pg_dump`, grava em `backups/` e, com `R2_BACKUP_BUCKET`, envia para o R2. Use um bucket
+**privado**, diferente do das fotos (o comando recusa o mesmo). Agende uma vez por dia no servidor e
+defina por quanto tempo guardar as cópias; o comando não apaga as antigas.
+
+Para restaurar em um banco vazio:
+
+```powershell
+pg_restore --exit-on-error --no-owner -d "$env:RESTORE_DATABASE_URL" backups/arquivo.dump
+```
+
+Teste uma restauração antes de confiar na cópia.
 
 ## Publicar
 
@@ -335,37 +441,52 @@ pnpm start
 ```
 
 No servidor (Coolify ou outro), defina as variáveis de ambiente do cliente. A porta vem de `PORT`
-(padrão 3000). O projeto ainda não tem Dockerfile.
+(padrão 3000). Rode **um processo por loja**: ele também envia os e-mails e libera reservas
+vencidas. O projeto ainda não tem Dockerfile.
 
 ## Novo cliente: passo a passo
 
 1. Criar um banco PostgreSQL **vazio**.
 2. Copiar `database/setup.sql`, editar a configuração inicial e rodar no banco.
 3. Preparar as variáveis de ambiente a partir do `.env.example`.
-4. Ajustar a loja: `pnpm store:configure loja-do-cliente.json`.
-5. Conferir a `stock.unit`, cadastrar categorias, produtos e variantes e dar entrada no estoque.
-6. Enviar as fotos.
-7. Publicar, apontar o domínio e conferir início, listagem e produto no celular.
+4. `pnpm admin criar ...` para o dono da loja.
+5. `pnpm store:configure loja-do-cliente.json` (nome, domínio, cores, unidade, frete).
+6. Cadastrar categorias, produtos, estoque e fotos pelo painel.
+7. Publicar, apontar o domínio e cadastrar o webhook no Mercado Pago.
+8. Agendar a cópia do banco.
+9. Fazer uma compra real com PIX e outra com cartão, e conferir tudo no celular.
 
 Não grave nada de um cliente neste repositório: o arquivo de configuração, o `.env` e a cópia
 editada do SQL ficam fora dele.
 
+## Antes do primeiro cliente
+
+Estes pontos só podem ser conferidos com contas reais:
+
+- [ ] Compra real com **PIX**: QR Code, pagamento e pedido virando "Pago" sozinho.
+- [ ] Compra real com **cartão** (o formulário do Mercado Pago não foi testado).
+- [ ] Webhook aceito, sem "assinatura inválida" no log.
+- [ ] Cotação real no **Melhor Envio**.
+- [ ] E-mail chegando (e fora do spam).
+- [ ] Envio de foto para o **R2** e foto aparecendo na loja.
+- [ ] **Turnstile** no login e no checkout.
+- [ ] Cópia do banco enviada e **restaurada**.
+
 ## Desenvolvimento
 
 ```
-apps/loja             Next.js: vitrine e comandos (store:configure, stock, product:images)
+apps/loja             Next.js: vitrine, painel, webhook e comandos
 packages/core         Regras de negócio, sem banco nem rede
-packages/db           Schema Drizzle, consultas, arquivos SQL e testes do banco
-packages/integracoes  Serviços externos (hoje só R2)
+packages/db           Schema Drizzle, operações no banco, arquivos SQL e fila
+packages/integracoes  Mercado Pago, Melhor Envio, ViaCEP, R2, e-mail, Turnstile
 database/setup.sql    Query única de um cliente novo
-docs/                 Inventário do banco, catálogo e exemplo de configuração
+docs/                 Inventário do banco, o que foi portado e exemplo de configuração
 ```
 
-Stack: TypeScript estrito, Next.js, Tailwind, Drizzle, PostgreSQL, Zod, Vitest e pg-boss (a fila já
-é criada no banco, ainda sem uso).
+Stack: TypeScript estrito, Next.js, Tailwind, Drizzle, PostgreSQL, Zod, pg-boss e Vitest.
 
-Convenções: dinheiro em centavos inteiros, quantidades inteiras na unidade de estoque, preço sempre calculado
-no servidor, nenhum texto de cliente no código.
+Convenções: dinheiro em centavos inteiros, quantidades inteiras na unidade de estoque, preço sempre
+calculado no servidor, nenhum texto de cliente no código.
 
 ### Testes
 
@@ -406,7 +527,7 @@ pnpm --filter @skale/db exec drizzle-kit migrate
 ### Origem
 
 As regras de negócio vêm de um projeto anterior, usado só como referência de leitura (pasta
-`_referencia/`, fora do git). O que foi portado está em [docs/catalogo.md](docs/catalogo.md).
+`_referencia/`, fora do git).
 
 ## Problemas comuns
 
@@ -414,7 +535,11 @@ As regras de negócio vêm de um projeto anterior, usado só como referência de
 |---|---|
 | `Defina DATABASE_URL` | Falta o `.env` na raiz ou a variável no servidor. |
 | `type "user_role" already exists` ao rodar o SQL | O banco não está vazio. Use um novo. |
-| Erro citando `pricing.` ou `stock.unit` | Valor inválido em `store_settings`. A mensagem diz a chave. |
+| Erro citando `pricing.`, `stock.unit` ou `shipping.config` | Valor inválido em `store_settings`. A mensagem diz a chave. |
+| "Não há entrega disponível para este CEP" | Falta `shipping.config`, ou o CEP e o peso não cabem na tabela e o Melhor Envio não respondeu. |
+| Pedido pago continua "Aguardando pagamento" | Webhook não cadastrado ou segredo errado. Procure "assinatura inválida" no log. |
+| "O pagamento on-line não está disponível" | Falta `MERCADOPAGO_ACCESS_TOKEN`. |
+| E-mails não chegam | Faltam `SMTP_HOST` e `SMTP_FROM`, ou o servidor recusou (veja o log). |
 | Fotos aparecem como "Sem foto" | Falta `R2_PUBLIC_URL`, ou o produto não tem fotos. |
 | Produto não aparece | Precisa de categoria ativa, produto ativo e ao menos uma variante ativa. |
 | Produto "Indisponível" | Sem estoque para a quantidade mínima (com `singleLot`, em um único lote). |

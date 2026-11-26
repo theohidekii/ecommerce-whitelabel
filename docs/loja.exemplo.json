@@ -16,6 +16,43 @@
   },
   "pricing.pix_discount_bps": 0,
   "pricing.card_surcharge_bps": 0,
-  "stock.unit": { "symbol": "un", "scale": 1, "min": 1, "step": 1, "singleLot": false },
-  "checkout.reservation_ttl_minutes": 30
+  "stock.unit": {
+    "symbol": "un",
+    "scale": 1,
+    "min": 1,
+    "step": 1,
+    "singleLot": false
+  },
+  "checkout.reservation_ttl_minutes": 30,
+  "shipping.config": {
+    "originZip": "00000000",
+    "services": [
+      "1",
+      "2"
+    ],
+    "pickup": {
+      "name": "Retirada na loja",
+      "description": "Combinar horário"
+    },
+    "freeAboveCents": null,
+    "table": [
+      {
+        "id": "economico",
+        "name": "Econômico",
+        "zipFrom": "00000000",
+        "zipTo": "99999999",
+        "days": "5 a 10 dias úteis",
+        "bands": [
+          {
+            "maxGrams": 1000,
+            "cents": 2500
+          },
+          {
+            "maxGrams": 30000,
+            "cents": 6000
+          }
+        ]
+      }
+    ]
+  }
 }

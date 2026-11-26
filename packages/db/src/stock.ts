@@ -280,7 +280,11 @@ async function allocate(tx: Transaction, items: Item[], ttlMinutes: number) {
  * Chamar de novo renova a reserva.
  */
 export function reserveOrderStock(db: Db, orderId: number, ttlMinutes: number) {
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => reserveStockIn(tx, orderId, ttlMinutes));
+}
+
+/** As funções `...In` fazem o mesmo dentro de uma transação já aberta. */
+export async function reserveStockIn(tx: Transaction, orderId: number, ttlMinutes: number) {
     const items = await lockOrder(tx, orderId);
     if (items.length === 0) throw new StockError("empty_order", "O pedido não tem itens");
     if (await hasSale(tx, items)) throw new StockError("already_sold", "O estoque deste pedido já foi baixado");
@@ -294,7 +298,6 @@ export function reserveOrderStock(db: Db, orderId: number, ttlMinutes: number) {
       }
     }
     return allocate(tx, items, ttlMinutes);
-  });
 }
 
 /**
@@ -303,7 +306,10 @@ export function reserveOrderStock(db: Db, orderId: number, ttlMinutes: number) {
  * `insufficient` e nada muda (o pedido precisa de atendimento).
  */
 export function confirmOrderSale(db: Db, orderId: number) {
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => confirmSaleIn(tx, orderId));
+}
+
+export async function confirmSaleIn(tx: Transaction, orderId: number) {
     const items = await lockOrder(tx, orderId);
     if (items.length === 0) throw new StockError("empty_order", "O pedido não tem itens");
     if (await hasSale(tx, items)) return "already_confirmed" as const;
@@ -343,7 +349,6 @@ export function confirmOrderSale(db: Db, orderId: number) {
       throw error;
     }
     return "confirmed" as const;
-  });
 }
 
 async function returnSales(tx: Transaction, items: Item[], reason: string) {
@@ -371,7 +376,11 @@ async function returnSales(tx: Transaction, items: Item[], reason: string) {
 
 /** O cliente saiu do checkout: libera o que estava reservado. */
 export function releaseOrderReservations(db: Db, orderId: number) {
-  return db.transaction(async (tx) => release(tx, await lockOrder(tx, orderId)));
+  return db.transaction((tx) => releaseStockIn(tx, orderId));
+}
+
+export async function releaseStockIn(tx: Transaction, orderId: number) {
+  return release(tx, await lockOrder(tx, orderId));
 }
 
 /** Devolve ao mesmo lote o que foi baixado. Repetir não devolve de novo. */
@@ -381,11 +390,13 @@ export function returnOrderStock(db: Db, orderId: number, reason: string) {
 
 /** Cancelamento em qualquer momento: libera reservas e devolve baixas. */
 export function cancelOrderStock(db: Db, orderId: number, reason: string) {
-  return db.transaction(async (tx) => {
-    const items = await lockOrder(tx, orderId);
-    await release(tx, items);
-    await returnSales(tx, items, reason);
-  });
+  return db.transaction((tx) => cancelStockIn(tx, orderId, reason));
+}
+
+export async function cancelStockIn(tx: Transaction, orderId: number, reason: string) {
+  const items = await lockOrder(tx, orderId);
+  await release(tx, items);
+  await returnSales(tx, items, reason);
 }
 
 /** Encerra as reservas vencidas (elas já não contam no disponível). */

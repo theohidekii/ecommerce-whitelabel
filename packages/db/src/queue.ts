@@ -1,0 +1,85 @@
+/**
+ * Fila (pg-boss) dos avisos de pedido. O trabalho é gravado na mesma transação
+ * da mudança de status: ou os dois acontecem, ou nenhum.
+ */
+import { jobsForChange, type NotificationJob, type OrderStatus } from "@skale/core";
+import { sql } from "drizzle-orm";
+import { PgBoss } from "pg-boss";
+import type { Transaction } from "./cart";
+
+export type OrderJob = { orderId: number; from: OrderStatus; to: OrderStatus };
+
+const queueName: Record<NotificationJob, string> = {
+  email: "order.email",
+  reminder: "order.reminder",
+};
+
+/** Pedido ainda sem pagamento depois disto recebe um lembrete. */
+const REMIND_AFTER_SECONDS = 30 * 60;
+
+/** Faz o pg-boss gravar pela transação do Drizzle. */
+const inTransaction = (tx: Transaction) => ({
+  async executeSql(text: string, values: unknown[] = []) {
+    const parts = text.split(/\$(\d+)/);
+    const query = sql.join(
+      parts.map((part, index) => (index % 2 ? sql`${sql.param(values[Number(part) - 1])}` : sql.raw(part))),
+      sql.raw(""),
+    );
+    return tx.execute(query);
+  },
+});
+
+export async function createOrderQueue(connectionString: string) {
+  // O schema já vem do setup.sql.
+  const boss = new PgBoss({ connectionString, migrate: false, createSchema: false });
+  boss.on("error", (error) => console.error("Fila de avisos", error));
+  await boss.start();
+  for (const name of Object.values(queueName)) {
+    await boss.createQueue(name);
+  }
+
+  return {
+    async onStatusChange(tx: Transaction, change: OrderJob) {
+      for (const job of jobsForChange(change.from, change.to)) {
+        await boss.send(
+          queueName[job],
+          { orderId: change.orderId, from: change.from, to: change.to },
+          {
+            db: inTransaction(tx),
+            retryLimit: 8,
+            retryDelay: 30,
+            retryBackoff: true,
+            ...(job === "reminder" ? { startAfter: REMIND_AFTER_SECONDS } : {}),
+          },
+        );
+      }
+    },
+
+    async work(
+      handlers: Record<NotificationJob, (job: OrderJob) => Promise<void>>,
+      options: { pollingIntervalSeconds?: number; retryDelaySeconds?: number } = {},
+    ) {
+      if (options.retryDelaySeconds !== undefined) {
+        for (const name of Object.values(queueName)) {
+          await boss.getDb().executeSql(
+            "UPDATE pgboss.job SET retry_delay = $2, retry_backoff = false WHERE name = $1",
+            [name, options.retryDelaySeconds],
+          );
+        }
+      }
+      for (const job of Object.keys(queueName) as NotificationJob[]) {
+        await boss.work<OrderJob>(
+          queueName[job],
+          { pollingIntervalSeconds: options.pollingIntervalSeconds ?? 2 },
+          async (batch) => {
+            for (const { data } of batch) await handlers[job](data);
+          },
+        );
+      }
+    },
+
+    stop: () => boss.stop(),
+  };
+}
+
+export type OrderQueue = Awaited<ReturnType<typeof createOrderQueue>>;

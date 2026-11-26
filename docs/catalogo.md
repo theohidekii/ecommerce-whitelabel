@@ -3,6 +3,8 @@
 Referência: `Produto`, `Categoria`, `ProdutoImagem`, `ProdutoVariante`, `SiteController` e
 `AdminController` do jfxtech.
 
+Carrinho, pagamento, painel e o restante estão em [portado.md](portado.md).
+
 ## Portado
 
 - Listagem (`/produtos`): categorias (uma ou várias), busca por nome, faixa de preço, promoção,
@@ -28,18 +30,17 @@ Referência: `Produto`, `Categoria`, `ProdutoImagem`, `ProdutoVariante`, `SiteCo
 
 | Item | Motivo |
 |---|---|
-| Cadastro de produtos, categorias, opções e variantes; geração de combinações; slug automático; ações em massa | Painel (Dias 10–11), que depende de login. |
-| Tela de envio e reordenação de imagens; substituir e baixar imagem | Idem. Por enquanto há `pnpm product:images`; a reordenação está pronta no banco, sem tela. |
-| Ligar foto a uma variante pela interface | Idem. A vitrine já respeita a ligação quando existe no banco. |
+| Geração de combinações de variantes e ações em massa | O painel inclui uma variante por vez. |
+| Substituir e baixar imagem | Remover e enviar de novo resolve. |
+| Ligar foto a uma variante pela interface | Sem tela. A vitrine já respeita a ligação quando existe no banco. |
 | Busca rápida (sugestões enquanto digita) | A busca da listagem cobre o uso; avaliar depois. |
-| Favoritos | Exige login; prioridade 3 na linha de corte. |
-| Adicionar ao carrinho | Dia 6. |
-| Preço no PIX ou no cartão na vitrine | O cálculo entra no Dia 6. |
+| Favoritos | Exige conta de cliente; prioridade 3 na linha de corte. |
+| Preço no PIX ou no cartão na vitrine | Aparece no carrinho e no checkout, ainda não na vitrine. |
 | Custo, margem, fornecedores, "em breve", "exclusivo", marketing fixo da loja anterior | Fora do escopo. |
 | Importação do catálogo por planilha | Não faz parte da seção 5.1; está no processo de cliente novo (seção 8). |
 
 ## Testes
 
 Do jfxtech, valem para o catálogo a herança de preço, descrição e especificações da variante
-(`ProdutoVarianteTest`). Os demais casos desse arquivo e de `AdminProductCrudTest` são do painel;
-`CarrinhoVarianteTest` entra no Dia 6.
+(`ProdutoVarianteTest`). Os casos de painel e de carrinho estão em `packages/db/test/admin.test.ts`
+e `cart.test.ts`.

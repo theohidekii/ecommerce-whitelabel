@@ -1,0 +1,76 @@
+"use server";
+
+import { parseQuantity } from "@skale/core";
+import {
+  addToCart,
+  applyCoupon,
+  CartError,
+  problemMessages,
+  removeCartItem,
+  removeCoupon,
+  setCartQuantity,
+} from "@skale/db/cart";
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import type { ActionState } from "@/components/action-form";
+import { getCartToken, setCartToken } from "@/lib/cart";
+import { getDb } from "@/lib/db";
+import { allowVisitor } from "@/lib/rate-limit";
+
+const text = (form: FormData, name: string) => {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
+};
+
+const integer = (form: FormData, name: string) => Number(text(form, name)) || 0;
+
+/** Erros esperados viram mensagem na tela; o resto é falha de verdade. */
+async function attempt(run: () => Promise<unknown>): Promise<ActionState> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof CartError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return {};
+}
+
+/** A quantidade é digitada na unidade de venda; a escala só converte o número. */
+function quantity(form: FormData) {
+  const parsed = parseQuantity(text(form, "quantity"), integer(form, "scale") || 1);
+  if (parsed === null) throw new CartError("invalid_quantity", problemMessages.invalid_quantity);
+  return parsed;
+}
+
+const TOO_MANY = "Muitas tentativas. Aguarde alguns minutos.";
+
+export async function addItemAction(_state: ActionState, form: FormData): Promise<ActionState> {
+  if (!(await allowVisitor("cart", 60, 5))) return { error: TOO_MANY };
+  const result = await attempt(async () => {
+    const { token } = await addToCart(getDb(), await getCartToken(), integer(form, "variantId"), quantity(form));
+    await setCartToken(token);
+  });
+  if (!result.error) redirect("/carrinho");
+  return result;
+}
+
+export async function updateItemAction(_state: ActionState, form: FormData) {
+  return attempt(async () =>
+    setCartQuantity(getDb(), await getCartToken(), integer(form, "itemId"), quantity(form)),
+  );
+}
+
+export async function removeItemAction(_state: ActionState, form: FormData) {
+  return attempt(async () => removeCartItem(getDb(), await getCartToken(), integer(form, "itemId")));
+}
+
+export async function applyCouponAction(_state: ActionState, form: FormData): Promise<ActionState> {
+  // Evita que alguém descubra cupons por tentativa.
+  if (!(await allowVisitor("coupon", 10, 10))) return { error: TOO_MANY };
+  return attempt(async () => applyCoupon(getDb(), await getCartToken(), text(form, "code")));
+}
+
+export async function removeCouponAction() {
+  return attempt(async () => removeCoupon(getDb(), await getCartToken()));
+}

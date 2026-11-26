@@ -105,7 +105,9 @@ export const orderItems = pgTable(
       .notNull()
       .generatedAlwaysAs(sql`(("unit_price_cents"::bigint * "quantity" + "unit_scale" / 2) / "unit_scale")::integer`),
     /** Nome do produto e opções no momento da compra. */
-    snapshot: jsonb().$type<{ productName: string; sku: string; options: Record<string, string> }>().notNull(),
+    snapshot: jsonb()
+      .$type<{ productName: string; sku: string; options: Record<string, string>; unitSymbol?: string }>()
+      .notNull(),
     ...timestamps,
   },
   (t) => [

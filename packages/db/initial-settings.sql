@@ -26,6 +26,16 @@ INSERT INTO store_settings (key, value) VALUES
 
   ('checkout.reservation_ttl_minutes', '30');
 
+-- Frete: sem a linha, o checkout não consegue cotar a entrega. Veja o README.
+-- INSERT INTO store_settings (key, value) VALUES ('shipping.config', '{
+--   "originZip": "00000000",
+--   "services": ["1", "2"],
+--   "pickup": {"name": "Retirada na loja", "description": "Combinar horário"},
+--   "freeAboveCents": null,
+--   "table": [{"id": "economico", "name": "Econômico", "zipFrom": "00000000", "zipTo": "99999999",
+--              "days": "5 a 10 dias úteis", "bands": [{"maxGrams": 1000, "cents": 2500}]}]
+-- }');
+
 -- Opcionais: sem a linha, o item não aparece na loja. Descomente e preencha.
 -- INSERT INTO store_settings (key, value) VALUES
 --   ('store.domain', '"loja.example.com"'),
