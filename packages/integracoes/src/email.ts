@@ -7,6 +7,8 @@ export function smtpConfigFromEnv(env: Record<string, string | undefined>) {
     host: env.SMTP_HOST,
     port,
     secure: port === 465,
+    // Fora da 465 o TLS é negociado depois (STARTTLS): sem ele, nada é enviado.
+    requireTLS: port !== 465 && env.SMTP_ALLOW_PLAINTEXT !== "true",
     from: env.SMTP_FROM,
     ...(env.SMTP_USER ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD ?? "" } } : {}),
   };

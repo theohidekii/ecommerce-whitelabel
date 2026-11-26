@@ -18,6 +18,8 @@ const textKeys = [
   ["contact.whatsapp", "WhatsApp"],
   ["contact.address", "Endereço"],
   ["shipping.policy_text", "Texto sobre a entrega"],
+  ["analytics.ga4_id", "Google Analytics: ID da métrica (G-...). Vazio: desligado"],
+  ["analytics.meta_pixel_id", "Meta Pixel: ID (só números). Vazio: desligado"],
   ["legal.name", "Razão social ou nome completo"],
   ["legal.document", "CNPJ ou CPF"],
   ["legal.privacy_text", "Política de privacidade própria (vazio: modelo da loja)"],

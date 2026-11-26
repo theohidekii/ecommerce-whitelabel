@@ -14,6 +14,7 @@ import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { ProductGrid } from "@/components/product-grid";
 import { ProductImage } from "@/components/product-image";
+import { Track } from "@/components/track";
 import { field, primaryButton } from "@/components/ui";
 import { getProduct } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
@@ -66,6 +67,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
 
   return (
     <div className="space-y-12">
+      <Track name="view_item" lines={[{ sku: variant.sku, name: product.name, totalCents: price }]} />
       <nav aria-label="Caminho" className="text-sm text-muted-foreground">
         <Link href="/produtos" className="hover:underline">
           Produtos

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AnalyticsConfig } from "./analytics";
 import { isValidDocument, normalizeDocument } from "./documents";
 import { shippingConfigSchema, type ShippingConfig } from "./shipping";
 
@@ -58,6 +59,20 @@ const legalDocument = z
   .refine(isValidDocument, "CNPJ ou CPF inválido")
   .transform(normalizeDocument);
 
+/**
+ * Quanto um visitante pode segurar sem pagar. Conta por e-mail e por endereço:
+ * pedidos abertos com estoque reservado, fechamentos nas últimas 24 horas e, se
+ * a loja quiser, o valor total em aberto (centavos).
+ */
+const holdLimits = z.strictObject({
+  openOrders: positiveInt.default(3),
+  dailyCheckouts: positiveInt.default(10),
+  openCents: positiveInt.nullable().default(null),
+});
+
+export type HoldLimits = z.output<typeof holdLimits>;
+export const defaultHoldLimits: HoldLimits = holdLimits.parse({});
+
 const displaySettings = {
   "store.name": text,
   "store.domain": text,
@@ -74,6 +89,9 @@ const displaySettings = {
   "legal.privacy_text": text,
   "legal.terms_text": text,
   "legal.returns_text": text,
+  // Identificadores de medição. O formato estrito impede que virem código na página.
+  "analytics.ga4_id": z.string().trim().toUpperCase().regex(/^G-[A-Z0-9]{4,20}$/, "use o ID da métrica, ex.: G-ABC123DEF4"),
+  "analytics.meta_pixel_id": z.string().trim().regex(/^\d{5,20}$/, "use só os números do Pixel"),
 };
 
 const ruleSettings = {
@@ -82,6 +100,7 @@ const ruleSettings = {
   "stock.unit": stockUnit,
   "shipping.config": shippingConfigSchema,
   "checkout.reservation_ttl_minutes": positiveInt,
+  "checkout.hold_limits": holdLimits,
 };
 
 const settings = { ...displaySettings, ...ruleSettings };
@@ -103,11 +122,13 @@ export type StoreConfig = {
     texts: { privacy: string | null; terms: string | null; returns: string | null };
   };
   theme: StoreTheme;
+  analytics: AnalyticsConfig;
   /** Taxas em pontos-base: 100 = 1%. */
   pricing: { pixDiscountBps: number; cardSurchargeBps: number };
   /** Padrão para produtos novos; cada produto guarda a própria unidade. */
   stockUnit: z.output<typeof stockUnit>;
   reservationTtlMinutes: number;
+  holdLimits: HoldLimits;
   shipping: ShippingConfig;
   warnings: string[];
 };
@@ -156,12 +177,17 @@ export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}
       },
     },
     theme: { ...defaultTheme, ...colors },
+    analytics: {
+      ga4Id: read("analytics.ga4_id") ?? null,
+      metaPixelId: read("analytics.meta_pixel_id") ?? null,
+    },
     pricing: {
       pixDiscountBps: read("pricing.pix_discount_bps") ?? 0,
       cardSurchargeBps: read("pricing.card_surcharge_bps") ?? 0,
     },
     stockUnit: read("stock.unit") ?? { symbol: "un", scale: 1, min: 1, step: 1, singleLot: false },
     reservationTtlMinutes: read("checkout.reservation_ttl_minutes") ?? 30,
+    holdLimits: read("checkout.hold_limits") ?? defaultHoldLimits,
     shipping: read("shipping.config") ?? shippingConfigSchema.parse({}),
     warnings,
   };
@@ -182,6 +208,17 @@ export function validateStoreSettings(input: Record<string, unknown>): SettingRo
   }
   if (problems.length > 0) throw new Error(`Configuração inválida:\n${problems.join("\n")}`);
   return rows;
+}
+
+/** Para escolher a versão de um logo que aparece sobre esta cor (`#rgb` ou `#rrggbb`). */
+export function isDarkColor(hex: string) {
+  const full = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, "$&$&") : hex;
+  const [red, green, blue] = [1, 3, 5].map((start) => {
+    const channel = parseInt(full.slice(start, start + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  // Abaixo deste brilho relativo, texto claro contrasta mais que texto escuro.
+  return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue! < 0.179;
 }
 
 export function themeCssVariables(theme: StoreTheme): Record<string, string> {

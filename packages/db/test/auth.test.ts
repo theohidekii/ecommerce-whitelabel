@@ -36,7 +36,8 @@ async function admin(role: "store_admin" | "store_staff" | "customer" = "store_a
   return { id, email };
 }
 
-const enter = (email: string, secret = password) => login(client, { email, password: secret });
+const enter = (email: string, secret = password, ipAddress: string | null = null) =>
+  login(client, { email, password: secret, ipAddress });
 
 async function session(email: string) {
   const result = await enter(email);
@@ -64,15 +65,43 @@ describe("login", () => {
   it("bloqueia depois de cinco erros, mesmo com a senha certa, e libera depois", async () => {
     const { email, id } = await admin();
     for (let i = 0; i < 5; i++) await enter(email, "errada");
-    expect(await enter(email)).toEqual({ ok: false, reason: "locked" });
-    await db.pool.query("UPDATE users SET locked_until = now() - interval '1 second' WHERE id = $1", [id]);
+    expect((await enter(email)).ok).toBe(false);
+    await db.pool.query("UPDATE login_attempts SET locked_until = now() - interval '1 second' WHERE user_id = $1", [id]);
     expect((await enter(email)).ok).toBe(true);
   });
 
-  it("conta erros simultâneos sem perder nenhum", async () => {
+  it("conta bloqueada responde igual a senha errada", async () => {
     const { email } = await admin();
-    await Promise.all(Array.from({ length: 8 }, () => enter(email, "errada")));
-    expect(await enter(email)).toEqual({ ok: false, reason: "locked" });
+    for (let i = 0; i < 5; i++) await enter(email, "errada");
+    expect(await enter(email)).toEqual({ ok: false, reason: "invalid" });
+    expect(await enter(email, "errada")).toEqual({ ok: false, reason: "invalid" });
+  });
+
+  it("erros vindos de um endereço não bloqueiam quem entra de outro", async () => {
+    const { email } = await admin();
+    for (let i = 0; i < 20; i++) await enter(email, "errada", "203.0.113.1");
+    expect((await enter(email, password, "203.0.113.1")).ok).toBe(false);
+    expect((await enter(email, password, "198.51.100.2")).ok).toBe(true);
+  });
+
+  it("muitos endereços juntos ainda bloqueiam a conta", async () => {
+    const { email, id } = await admin();
+    for (let source = 0; source < 10; source++) {
+      await Promise.all(Array.from({ length: 5 }, () => enter(email, "errada", `203.0.113.${source}`)));
+    }
+    expect((await enter(email, password, "198.51.100.3")).ok).toBe(false);
+    await db.pool.query("UPDATE users SET locked_until = now() - interval '1 second' WHERE id = $1", [id]);
+    expect((await enter(email, password, "198.51.100.3")).ok).toBe(true);
+  });
+
+  it("tentativas simultâneas não passam do limite", async () => {
+    const { email, id } = await admin();
+    await Promise.all(Array.from({ length: 12 }, () => enter(email, "errada")));
+    expect((await enter(email)).ok).toBe(false);
+    // Só cinco contaram; as outras pararam antes de valer como tentativa.
+    expect(await one(db.pool, "SELECT failed_login_attempts FROM users WHERE id = $1", [id])).toEqual({
+      failed_login_attempts: 5,
+    });
   });
 
   it("zera a contagem quando acerta", async () => {
@@ -81,6 +110,18 @@ describe("login", () => {
     await session(email);
     for (let i = 0; i < 4; i++) await enter(email, "errada");
     expect((await enter(email)).ok).toBe(true);
+  });
+
+  it("não abre sessão se a senha mudou enquanto era conferida", async () => {
+    const { email, id } = await admin();
+    const pending = enter(email);
+    // Chega depois da leitura do usuário e antes do fim da conferência (scrypt é lento).
+    await new Promise((done) => setTimeout(done, 40));
+    await db.pool.query("UPDATE users SET password_hash = 'trocada' WHERE id = $1", [id]);
+    expect((await pending).ok).toBe(false);
+    expect(await one(db.pool, "SELECT count(*)::int AS total FROM sessions WHERE user_id = $1", [id])).toEqual({
+      total: 0,
+    });
   });
 });
 

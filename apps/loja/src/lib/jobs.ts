@@ -7,7 +7,7 @@ import { createDb, type Db } from "@skale/db/client";
 import { getOrderById } from "@skale/db/orders";
 import { createOrderQueue, type OrderJob, type OrderQueue } from "@skale/db/queue";
 import { listStoreSettings } from "@skale/db/settings";
-import { createMailer, smtpConfigFromEnv } from "@skale/integracoes";
+import { createGa4, createMailer, smtpConfigFromEnv } from "@skale/integracoes";
 
 const globals = globalThis as { skaleQueue?: Promise<OrderQueue> | undefined };
 
@@ -21,6 +21,33 @@ export function getOrderQueue(): Promise<OrderQueue> {
   return globals.skaleQueue;
 }
 
+const readStore = async (db: Db) =>
+  parseStoreConfig(await listStoreSettings(db), {
+    STORE_NAME: process.env.STORE_NAME,
+    STORE_DOMAIN: process.env.STORE_DOMAIN,
+  });
+
+/** Compra paga no Google Analytics, só de quem aceitou a análise no fechamento. */
+async function sendPurchase(db: Db, job: OrderJob) {
+  const apiSecret = process.env.GA4_API_SECRET;
+  if (!apiSecret) return;
+  const order = await getOrderById(db, job.orderId);
+  if (!order?.analyticsClientId) return;
+  const { ga4Id } = (await readStore(db)).analytics;
+  if (!ga4Id) return;
+  await createGa4({ measurementId: ga4Id, apiSecret }).purchase({
+    clientId: order.analyticsClientId,
+    orderId: order.id,
+    totalCents: order.totalCents,
+    shippingCents: order.shippingCents,
+    items: order.items.map((item) => ({
+      sku: item.snapshot.sku,
+      name: item.snapshot.productName,
+      totalCents: item.totalCents,
+    })),
+  });
+}
+
 async function sendEmail(db: Db, job: OrderJob, kind: "status" | "reminder") {
   const smtp = smtpConfigFromEnv(process.env);
   if (!smtp || job.to === "cart") return;
@@ -28,10 +55,7 @@ async function sendEmail(db: Db, job: OrderJob, kind: "status" | "reminder") {
   if (!order?.customerEmail) return;
   // O lembrete só vale se o pedido continua esperando pagamento.
   if (kind === "reminder" && order.status !== "pending") return;
-  const store = parseStoreConfig(await listStoreSettings(db), {
-    STORE_NAME: process.env.STORE_NAME,
-    STORE_DOMAIN: process.env.STORE_DOMAIN,
-  });
+  const store = await readStore(db);
   const link = store.domain && order.guestToken ? `https://${store.domain}/pedido/${order.guestToken}` : null;
   const email = buildOrderEmail(order, kind === "reminder" ? "reminder" : job.to, store, link);
   await createMailer(smtp).send({ to: order.customerEmail, ...email });
@@ -43,5 +67,6 @@ export async function startOrderWorkers() {
   await queue.work({
     email: (job) => sendEmail(db, job, "status"),
     reminder: (job) => sendEmail(db, job, "reminder"),
+    purchase: (job) => sendPurchase(db, job),
   });
 }

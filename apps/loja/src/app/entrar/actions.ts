@@ -22,12 +22,7 @@ export async function loginAction(_state: ActionState, form: FormData): Promise<
     userAgent: requestHeaders.get("user-agent"),
   });
   if (!result.ok) {
-    return {
-      error:
-        result.reason === "locked"
-          ? "Acesso bloqueado por tentativas erradas. Tente em 15 minutos."
-          : "E-mail ou senha incorretos.",
-    };
+    return { error: "E-mail ou senha incorretos. Depois de várias tentativas erradas, aguarde 15 minutos." };
   }
   await setSessionCookie(result.token);
   redirect("/admin");

@@ -10,7 +10,7 @@ Referência: jfxtech, commit `41f8e16`. O catálogo está em [catalogo.md](catal
 | Limite por item | 10 unidades | Estoque, mínimo e passo do produto | O guia pede. |
 | Preço PIX e cartão | Preço cadastrado = PIX; acréscimo fixo no cartão | Desconto e acréscimo configuráveis, zerados por padrão | Cada loja decide. |
 | Cupom | Um uso por conta | Um uso por conta ou por e-mail de pedido pago | A compra é de visitante. |
-| Contagem do cupom | No pagamento aprovado | Igual | Efeito: pedidos abertos ao mesmo tempo podem passar do limite. |
+| Contagem do cupom | No pagamento aprovado | No pagamento; pedido aberto já ocupa o uso | Pedidos abertos juntos passavam do limite. |
 | Pagamento recusado | Cancelava o pedido | Pedido continua aberto | O cliente pode tentar de novo. |
 | Webhook | Aplicava qualquer status | Só avança; confere o valor; registra casos estranhos | Um aviso atrasado regredia pedido pago. |
 | Assinatura do webhook | Falhava em produção | Valida pelo `data.id` do endereço e pede só o formato assinado (`source_news=webhooks`) | **Provável** causa; confirmar com pagamento real. |

@@ -33,6 +33,13 @@ describe("store_settings", () => {
     });
   });
 
+  it("devolve como texto o que é texto, mesmo parecendo número ou JSON", async () => {
+    const values = { "contact.phone": "11988887777", "analytics.meta_pixel_id": "1234567890123456789", "store.name": "true" };
+    await saveStoreSettings(client, Object.entries(values).map(([key, value]) => ({ key, value })));
+    const rows = await listStoreSettings(client);
+    expect(Object.fromEntries(rows.map((r) => [r.key, r.value]))).toMatchObject(values);
+  });
+
   it("apaga as chaves pedidas", async () => {
     await saveStoreSettings(client, [{ key: "contact.phone", value: "1" }]);
     await saveStoreSettings(client, [], ["contact.phone"]);

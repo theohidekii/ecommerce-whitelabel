@@ -695,6 +695,28 @@ END $$;
 CREATE TRIGGER order_items_fill_unit BEFORE INSERT ON order_items
   FOR EACH ROW EXECUTE FUNCTION fill_order_item_unit();
 
+-- ===== migration 0002_login_attempts =====
+CREATE TABLE "login_attempts" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "login_attempts_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"user_id" bigint NOT NULL,
+	"client" text NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"locked_until" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "login_attempts_user_client_unique" UNIQUE("user_id","client")
+);
+
+ALTER TABLE "login_attempts" ADD CONSTRAINT "login_attempts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+
+-- ===== migration 0003_login_attempts_rules =====
+-- O gatilho de updated_at foi criado em laço na migration de regras: tabela nova precisa do seu.
+CREATE TRIGGER login_attempts_set_updated_at BEFORE UPDATE ON login_attempts
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ===== migration 0004_order_analytics =====
+ALTER TABLE "orders" ADD COLUMN "analytics_client_id" text;
+
 -- ===== controle de migrations =====
 CREATE SCHEMA drizzle;
 CREATE TABLE drizzle.__drizzle_migrations (
@@ -704,7 +726,10 @@ CREATE TABLE drizzle.__drizzle_migrations (
 );
 INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES
   ('2664a1dd55d0fbc048ad4b8a60f7bb888285c55d5ed9e8fed8ac9a508ed171b5', 1795714100374),
-  ('f15f6c609c1a1826e62c25e0bcb142ca83beedf7e770da044486883766f9e142', 1795714110618);
+  ('f15f6c609c1a1826e62c25e0bcb142ca83beedf7e770da044486883766f9e142', 1795714110618),
+  ('6e8e298c5c8fd5a74031116065d06b2cd71148ba933b4dcae315e8163b86080d', 1795733102992),
+  ('910a723984715831f4fa3b9c06eb84beff9d21f08bd94239a59e696f97e87c4a', 1795733106274),
+  ('029f3e7d187db24459e32f0bf1759a28bd11e7e483225041c6e9b9e651413a78', 1795734283829);
 
 -- ===== fila de jobs (pg-boss) =====
 SET LOCAL lock_timeout = 30000;

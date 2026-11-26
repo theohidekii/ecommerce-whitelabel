@@ -1,17 +1,25 @@
 "use server";
 
-import { computeTotals, normalizeZipCode, parseCheckoutForm, type ShippingQuote } from "@skale/core";
-import { CartError } from "@skale/db/cart";
+import {
+  computeTotals,
+  CONSENT_COOKIE,
+  gaClientId,
+  normalizeZipCode,
+  parseCheckoutForm,
+  parseConsent,
+  type ShippingQuote,
+} from "@skale/core";
+import { CartError, checkoutBasis } from "@skale/db/cart";
 import { placeOrder } from "@skale/db/orders";
 import { StockError } from "@skale/db/stock";
 import { lookupZipCode } from "@skale/integracoes";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCartToken, getCurrentCart } from "@/lib/cart";
 import { getDb } from "@/lib/db";
 import { orderHooks } from "@/lib/order-hooks";
 import { payOrder, PaymentError } from "@/lib/payments";
-import { allowVisitor, clientIp } from "@/lib/rate-limit";
+import { allowVisitor, clientIp, rateLimit } from "@/lib/rate-limit";
 import { quoteCart } from "@/lib/shipping";
 import { getStoreConfig } from "@/lib/store-config";
 import { verifyTurnstile } from "@/lib/turnstile";
@@ -44,11 +52,20 @@ export async function quoteAction(zipInput: string) {
 
 export type CheckoutState = { error?: string; fields?: Record<string, string> };
 
+/**
+ * Recusas que dizem algo sobre o e-mail digitado (cupom já usado, pedidos em
+ * aberto). Poucas por hora, para ninguém testar uma lista de endereços.
+ */
+const MAX_REFUSALS = 3;
+
 export async function placeOrderAction(_state: CheckoutState, form: FormData): Promise<CheckoutState> {
   if (!(await allowVisitor("order", 8, 10))) return { error: "Muitas tentativas. Aguarde alguns minutos." };
-  if (!(await verifyTurnstile(form, clientIp(await headers())))) {
+  const ip = clientIp(await headers());
+  if (!(await verifyTurnstile(form, ip))) {
     return { error: "Não foi possível confirmar que você é uma pessoa. Tente de novo." };
   }
+  const refusals = `checkout-refused:${ip}`;
+  if (rateLimit.reached(refusals, MAX_REFUSALS)) return { error: "Muitas tentativas. Tente de novo mais tarde." };
   const parsed = parseCheckoutForm(Object.fromEntries(form));
   if (!parsed.ok) return { error: "Confira os campos marcados.", fields: parsed.errors };
 
@@ -62,6 +79,10 @@ export async function placeOrderAction(_state: CheckoutState, form: FormData): P
   const quote = quotes.find((option) => option.id === parsed.data.shippingId);
   if (!quote) return { error: "A opção de entrega mudou. Calcule o frete de novo." };
 
+  // Só quem aceitou a análise tem a compra ligada à visita no Google Analytics.
+  const jar = await cookies();
+  const measured = store.analytics.ga4Id && parseConsent(jar.get(CONSENT_COOKIE)?.value).analytics;
+
   try {
     await placeOrder(
       getDb(),
@@ -71,11 +92,18 @@ export async function placeOrderAction(_state: CheckoutState, form: FormData): P
         quote,
         pricing: store.pricing,
         reservationTtlMinutes: store.reservationTtlMinutes,
+        quotedBasis: checkoutBasis(cart.items, cart.totals.couponDiscountCents),
+        client: ip === "desconhecido" ? null : ip,
+        holdLimits: store.holdLimits,
+        analyticsClientId: measured ? gaClientId(jar.get("_ga")?.value) : null,
       },
       orderHooks,
     );
   } catch (error) {
-    if (error instanceof CartError) return { error: error.message };
+    if (error instanceof CartError) {
+      if (error.code === "coupon_used" || error.code === "hold_limit") rateLimit(refusals, MAX_REFUSALS, 60 * 60_000);
+      return { error: error.message };
+    }
     if (error instanceof StockError) return { error: `${error.message}. Ajuste o carrinho.` };
     throw error;
   }

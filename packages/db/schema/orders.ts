@@ -61,6 +61,8 @@ export const orders = pgTable(
 
     shippingMethod: text(),
     shippingQuote: jsonb(),
+    /** Visitante no Google Analytics, só com consentimento: liga a compra paga à visita. */
+    analyticsClientId: text(),
     trackingCode: text(),
 
     paidAt: instant(),

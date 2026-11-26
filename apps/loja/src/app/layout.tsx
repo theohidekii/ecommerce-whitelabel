@@ -1,8 +1,19 @@
-import { legalIdentification, legalPages, themeCssVariables } from "@skale/core";
+import {
+  CONSENT_COOKIE,
+  isDarkColor,
+  legalIdentification,
+  legalPages,
+  parseConsent,
+  themeCssVariables,
+} from "@skale/core";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import type { CSSProperties, ReactNode } from "react";
 import { countCartItems } from "@skale/db/cart";
+import skaleOnDark from "@/assets/skale-ai-horizontal-fundo-escuro.svg";
+import skaleOnLight from "@/assets/skale-ai-horizontal-fundo-claro.svg";
+import { CookieConsent } from "@/components/cookie-consent";
 import { getCartToken } from "@/lib/cart";
 import { getDb } from "@/lib/db";
 import { getStoreConfig } from "@/lib/store-config";
@@ -24,6 +35,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const cartItems = await countCartItems(getDb(), await getCartToken());
   const { email, phone, whatsapp, address } = store.contact;
   const identification = legalIdentification(store);
+  const consent = parseConsent((await cookies()).get(CONSENT_COOKIE)?.value);
+  // O fundo do rodapé vem do tema da loja: usa a versão do logo que aparece sobre ele.
+  const skaleLogo = isDarkColor(store.theme.muted) ? skaleOnDark : skaleOnLight;
   const contacts = [
     email && { label: "E-mail", value: email },
     phone && { label: "Telefone", value: phone },
@@ -81,7 +95,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 {page.title}
               </Link>
             ))}
+            <CookieConsent ids={store.analytics} initial={consent} />
           </nav>
+          <div className="border-t border-border">
+            <p className="mx-auto flex w-full max-w-6xl items-center justify-center gap-2 px-4 py-4">
+              Feito por
+              <img src={skaleLogo.src} alt="Skale" width={96} height={24} className="h-6 w-auto" />
+            </p>
+          </div>
         </footer>
       </body>
     </html>

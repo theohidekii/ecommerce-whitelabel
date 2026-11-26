@@ -373,7 +373,12 @@ export function listOrderHistory(db: Db, orderId: number) {
     .orderBy(desc(auditLog.id));
 }
 
-export const attentionActions = ["paid_without_stock", "payment_amount_mismatch", "payment_needs_attention"];
+export const attentionActions = [
+  "paid_without_stock",
+  "payment_amount_mismatch",
+  "payment_needs_attention",
+  "payment_refunded",
+];
 
 export async function dashboardCounts(db: Db) {
   const result = await db.execute<{ to_ship: number; awaiting: number; attention: number }>(sql`
@@ -382,7 +387,7 @@ export async function dashboardCounts(db: Db) {
       (select count(*)::int from orders where status in ('pending', 'processing')) as awaiting,
       (select count(distinct entity_id)::int from audit_log
         where entity_type = 'order' and created_at > now() - interval '30 days'
-          and action in ('paid_without_stock', 'payment_amount_mismatch', 'payment_needs_attention')) as attention`);
+          and action in (${sql.join(attentionActions.map((action) => sql`${action}`), sql`, `)})) as attention`);
   const row = result.rows[0]!;
   return { toShip: row.to_ship, awaitingPayment: row.awaiting, attention: row.attention };
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, char, check, index, inet, integer, pgEnum, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, char, check, index, inet, integer, pgEnum, pgTable, text, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { id, instant, ref, timestamps } from "./_shared";
 
 /** platform_admin = equipe da plataforma (tema, credenciais, integrações). */
@@ -69,6 +69,23 @@ export const sessions = pgTable(
     index("sessions_user_id_idx").on(t.userId),
     index("sessions_expires_at_idx").on(t.expiresAt),
   ],
+);
+
+/**
+ * Erros de login por conta e endereço de origem: quem erra de um lugar não
+ * bloqueia quem entra de outro. O teto da conta inteira fica em `users`.
+ */
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: id(),
+    userId: ref().notNull().references(() => users.id, { onDelete: "cascade" }),
+    client: text().notNull(),
+    attempts: integer().notNull().default(0),
+    lockedUntil: instant(),
+    ...timestamps,
+  },
+  (t) => [unique("login_attempts_user_client_unique").on(t.userId, t.client)],
 );
 
 export const passwordResetTokens = pgTable(

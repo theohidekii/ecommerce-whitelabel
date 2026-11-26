@@ -36,6 +36,15 @@ INSERT INTO store_settings (key, value) VALUES
 --              "days": "5 a 10 dias úteis", "bands": [{"maxGrams": 1000, "cents": 2500}]}]
 -- }');
 
+-- Limites de quem fecha pedido e não paga. Sem a linha: 3 abertos, 10 por dia, sem teto de valor.
+-- INSERT INTO store_settings (key, value) VALUES
+--   ('checkout.hold_limits', '{"openOrders":3,"dailyCheckouts":10,"openCents":null}');
+
+-- Medição de audiência (também no painel). Sem as linhas: só cookies necessários.
+-- INSERT INTO store_settings (key, value) VALUES
+--   ('analytics.ga4_id', '"G-XXXXXXXXXX"'),
+--   ('analytics.meta_pixel_id', '"000000000000000"');
+
 -- Opcionais: sem a linha, o item não aparece na loja. Descomente e preencha.
 -- INSERT INTO store_settings (key, value) VALUES
 --   ('store.domain', '"loja.example.com"'),

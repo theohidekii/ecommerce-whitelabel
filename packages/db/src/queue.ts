@@ -8,10 +8,12 @@ import { PgBoss } from "pg-boss";
 import type { Transaction } from "./cart";
 
 export type OrderJob = { orderId: number; from: OrderStatus; to: OrderStatus };
+type Change = OrderJob & { repeated?: boolean | undefined };
 
 const queueName: Record<NotificationJob, string> = {
   email: "order.email",
   reminder: "order.reminder",
+  purchase: "order.purchase",
 };
 
 /** Pedido ainda sem pagamento depois disto recebe um lembrete. */
@@ -39,8 +41,8 @@ export async function createOrderQueue(connectionString: string) {
   }
 
   return {
-    async onStatusChange(tx: Transaction, change: OrderJob) {
-      for (const job of jobsForChange(change.from, change.to)) {
+    async onStatusChange(tx: Transaction, change: Change) {
+      for (const job of jobsForChange(change.from, change.to, change.repeated)) {
         await boss.send(
           queueName[job],
           { orderId: change.orderId, from: change.from, to: change.to },

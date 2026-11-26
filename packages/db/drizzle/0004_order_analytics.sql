@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "analytics_client_id" text;

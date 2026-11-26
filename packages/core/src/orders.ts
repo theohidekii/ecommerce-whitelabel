@@ -50,8 +50,20 @@ const states = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS R
 const digits = (value: string) => value.replace(/\D/g, "");
 const required = (message: string, max = 200) => z.string().trim().min(1, message).max(max, "Texto muito longo");
 
+/**
+ * O nome abre o e-mail que a loja envia para o endereço digitado. Só letras e
+ * pontuação de nome, em uma linha: assim não vira recado nem link para terceiros.
+ */
+const personName = z
+  .string()
+  .trim()
+  .min(3, "Informe o nome completo")
+  .max(80, "Nome muito longo")
+  .refine((v) => /^[\p{L}\p{M} .'’-]+$/u.test(v), "Use só letras no nome")
+  .refine((v) => !/\.\p{L}{2}|^www\b/iu.test(v), "O nome não pode ter endereço de site");
+
 const checkoutSchema = z.object({
-  name: z.string().trim().min(3, "Informe o nome completo").max(200),
+  name: personName,
   email: z.string().trim().toLowerCase().pipe(z.email("E-mail inválido")),
   phone: z.string().transform(digits).refine((v) => v.length === 10 || v.length === 11, "Telefone com DDD"),
   cpf: z.string().transform(digits).refine(isValidCpf, "CPF inválido"),

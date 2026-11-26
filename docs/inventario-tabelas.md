@@ -54,8 +54,9 @@ posterior apaga). Os nomes novos são em inglês, para padronizar com o código 
 | `webhook_events` | Idempotência de webhooks. |
 | `audit_log` | Trilha de ações, somente inclusão. |
 | `credentials` | Segredos de integração cifrados. |
+| `login_attempts` | Erros de login por conta e endereço de origem. |
 
-Resultado: **24 tabelas** em `public` (18 portadas + 6 novas), 2 visões
+Resultado: **25 tabelas** em `public` (18 portadas + 7 novas), 2 visões
 (`stock_unit_availability`, `variant_availability`), o schema `pgboss` e a tabela de controle
 `drizzle.__drizzle_migrations`.
 

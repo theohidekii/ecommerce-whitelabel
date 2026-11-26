@@ -15,6 +15,27 @@
       "when": 1795714110618,
       "tag": "0001_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795733102992,
+      "tag": "0002_login_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795733106274,
+      "tag": "0003_login_attempts_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795734283829,
+      "tag": "0004_order_analytics",
+      "breakpoints": true
     }
   ]
 }

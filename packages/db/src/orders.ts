@@ -3,12 +3,14 @@
  * enviar e cancelar. Toda mudança trava a linha do pedido, então avisos
  * repetidos ou simultâneos não duplicam nada.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   canTransition,
   computeTotals,
+  defaultHoldLimits,
   gatewayPaymentStatus,
   type CheckoutData,
+  type HoldLimits,
   type OrderStatus,
   type PaymentMethod,
   type PaymentState,
@@ -16,11 +18,20 @@ import {
 } from "@skale/core";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { auditLog, couponRedemptions, coupons, orderItems, orders, payments, webhookEvents } from "../schema";
-import { CartError, checkCoupon, isToken, lockCart, problemMessages, readCartItems, type Transaction } from "./cart";
+import {
+  CartError,
+  checkCoupon,
+  checkoutBasis,
+  isToken,
+  lockCart,
+  problemMessages,
+  readCartItems,
+  type Transaction,
+} from "./cart";
 import type { Db } from "./client";
 import { cancelStockIn, confirmSaleIn, releaseStockIn, reserveStockIn, StockError } from "./stock";
 
-export type OrderErrorCode = "not_found" | "invalid_status" | "method_mismatch" | "tracking_required";
+export type OrderErrorCode = "not_found" | "invalid_status" | "method_mismatch" | "tracking_required" | "coupon";
 
 export class OrderError extends Error {
   override name = "OrderError";
@@ -32,7 +43,13 @@ export class OrderError extends Error {
   }
 }
 
-export type StatusChange = { orderId: number; from: OrderStatus; to: OrderStatus };
+export type StatusChange = {
+  orderId: number;
+  from: OrderStatus;
+  to: OrderStatus;
+  /** No fechamento: o mesmo pedido já tinha sido fechado antes. */
+  repeated?: boolean;
+};
 
 /** Chamado dentro da transação de cada mudança de status (ex.: para enfileirar avisos). */
 export type OnStatusChange = (tx: Transaction, change: StatusChange) => Promise<void>;
@@ -55,6 +72,7 @@ async function move(
   to: OrderStatus,
   hooks: OrderHooks,
   extra: Partial<typeof orders.$inferInsert> = {},
+  repeated?: boolean,
 ): Promise<StatusChange> {
   if (!canTransition(order.status, to)) {
     throw new OrderError("invalid_status", `O pedido não pode ir de "${order.status}" para "${to}"`);
@@ -63,12 +81,75 @@ async function move(
     .update(orders)
     .set({ ...extra, status: to })
     .where(eq(orders.id, order.id));
-  const change = { orderId: order.id, from: order.status, to };
+  const change = { orderId: order.id, from: order.status, to, ...(repeated === undefined ? {} : { repeated }) };
   await hooks.onStatusChange?.(tx, change);
   return change;
 }
 
 // ---------------------------------------------------------------- fechamento
+
+/** O Mercado Pago exige ao menos 30 minutos de validade no PIX. */
+export const chargeMinutesFor = (reservationTtlMinutes: number) => Math.max(30, reservationTtlMinutes);
+
+/** Para reconhecer quem fecha sem guardar e-mail nem endereço em claro no histórico. */
+const fingerprint = (value: string) => createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+
+/**
+ * Impede que um visitante segure o estoque sem pagar. Trava por e-mail e por
+ * endereço, nessa ordem, para fechamentos simultâneos não passarem do limite.
+ */
+async function checkHoldLimits(
+  tx: Transaction,
+  order: { id: number; totalCents: number },
+  who: { email: string; client: string | null },
+  limits: HoldLimits,
+) {
+  const email = fingerprint(who.email);
+  const client = who.client ? fingerprint(who.client) : null;
+  const checks = [
+    { key: "email", value: email, sameOwner: sql`lower(o.customer_email) = lower(${who.email})` },
+    ...(client
+      ? [
+          {
+            key: "client",
+            value: client,
+            sameOwner: sql`exists (select 1 from audit_log a where a.entity_type = 'order' and a.entity_id = o.id::text
+              and a.action = 'order_placed' and a.data->>'client' = ${client})`,
+          },
+        ]
+      : []),
+  ];
+  for (const { key, value } of checks) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`checkout:${key}:${value}`}, 0))`);
+  }
+
+  for (const { key, value, sameOwner } of checks) {
+    const { rows: open } = await tx.execute<{ orders: number; cents: string }>(sql`
+      select count(*)::int as orders, coalesce(sum(o.total_cents), 0)::bigint as cents
+      from orders o
+      where o.id <> ${order.id}
+        and (o.status = 'processing' or (o.status = 'pending' and exists (
+          select 1 from reservations r join order_items i on i.id = r.order_item_id
+          where i.order_id = o.id and r.status = 'active' and r.expires_at > clock_timestamp())))
+        and ${sameOwner}`);
+    if (open[0]!.orders >= limits.openOrders) throw new CartError("hold_limit", problemMessages.hold_limit);
+    if (limits.openCents !== null && Number(open[0]!.cents) + order.totalCents > limits.openCents) {
+      throw new CartError(
+        "hold_limit",
+        "O valor aguardando pagamento passa do limite da loja. Pague os pedidos abertos ou reduza este.",
+      );
+    }
+    const { rows: recent } = await tx.execute<{ total: number }>(sql`
+      select count(*)::int as total from audit_log
+      where action = 'order_placed' and created_at > now() - interval '24 hours'
+        and data->>${key}::text = ${value}`);
+    if (recent[0]!.total >= limits.dailyCheckouts) {
+      throw new CartError("hold_limit", "Muitos fechamentos de pedido nas últimas 24 horas. Tente mais tarde.");
+    }
+  }
+
+  await audit(tx, order.id, "order_placed", { email, client });
+}
 
 /**
  * Transforma o carrinho em pedido aguardando pagamento: recalcula tudo, confere
@@ -82,6 +163,13 @@ export function placeOrder(
     quote: ShippingQuote;
     pricing: { pixDiscountBps: number; cardSurchargeBps: number };
     reservationTtlMinutes: number;
+    /** `checkoutBasis` do carrinho que foi usado para cotar o frete. */
+    quotedBasis: string;
+    /** Endereço do visitante, quando conhecido. */
+    client?: string | null;
+    /** Só quando o visitante aceitou a análise de audiência. */
+    analyticsClientId?: string | null;
+    holdLimits?: HoldLimits | undefined;
   },
   hooks: OrderHooks = {},
 ) {
@@ -96,13 +184,24 @@ export function placeOrder(
     const { customer, address, paymentMethod } = input.data;
     let couponDiscountCents = 0;
     if (cart.couponCode) {
-      const { result } = await checkCoupon(tx, cart.couponCode, {
-        subtotalCents: items.reduce((sum, item) => sum + item.totalCents, 0),
-        userId: cart.userId,
-        email: customer.email,
-      });
-      if (!result.ok) throw new CartError("coupon", result.message);
+      // Trava o cupom antes dos lotes: a mesma ordem usada ao confirmar o pagamento.
+      const { result } = await checkCoupon(
+        tx,
+        cart.couponCode,
+        {
+          subtotalCents: items.reduce((sum, item) => sum + item.totalCents, 0),
+          userId: cart.userId,
+          email: customer.email,
+        },
+        { exceptOrderId: cart.id, chargeMinutes: chargeMinutesFor(input.reservationTtlMinutes) },
+      );
+      if (!result.ok) {
+        throw new CartError(result.reason === "already_used" ? "coupon_used" : "coupon", result.message);
+      }
       couponDiscountCents = result.discountCents;
+    }
+    if (checkoutBasis(items, couponDiscountCents) !== input.quotedBasis) {
+      throw new CartError("changed", problemMessages.changed);
     }
     const totals = computeTotals({
       items,
@@ -112,6 +211,19 @@ export function placeOrder(
       shippingCents: input.quote.cents,
     });
     if (totals.totalCents <= 0) throw new CartError("invalid_quantity", "O total do pedido precisa ser maior que zero.");
+    const [earlier] = await tx
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(
+        and(eq(auditLog.entityType, "order"), eq(auditLog.entityId, String(cart.id)), eq(auditLog.action, "order_placed")),
+      )
+      .limit(1);
+    await checkHoldLimits(
+      tx,
+      { id: cart.id, totalCents: totals.totalCents },
+      { email: customer.email, client: input.client ?? null },
+      input.holdLimits ?? defaultHoldLimits,
+    );
 
     for (const item of items) {
       await tx
@@ -128,7 +240,8 @@ export function placeOrder(
       shippingAddress: address,
       shippingMethod: input.quote.name,
       shippingQuote: { ...input.quote, paymentMethod },
-    });
+      analyticsClientId: input.analyticsClientId ?? null,
+    }, !!earlier);
     await reserveStockIn(tx, cart.id, input.reservationTtlMinutes);
     return { orderId: cart.id, totalCents: totals.totalCents };
   });
@@ -161,7 +274,7 @@ export type OrderDetails = NonNullable<Awaited<ReturnType<typeof getOrderByToken
  * Registra a intenção de cobrar. Enquanto o gateway não responder, repetir
  * devolve a mesma chave de idempotência, e o cliente não é cobrado duas vezes.
  */
-export function startPayment(db: Db, token: string | null, method: PaymentMethod) {
+export function startPayment(db: Db, token: string | null, method: PaymentMethod, chargeMinutes = 30) {
   return db.transaction(async (tx) => {
     const [order] = isToken(token)
       ? await tx.select().from(orders).where(eq(orders.guestToken, token)).for("update")
@@ -170,6 +283,16 @@ export function startPayment(db: Db, token: string | null, method: PaymentMethod
     if (order.status !== "pending") throw new OrderError("invalid_status", "Este pedido não aceita pagamento");
     if (chosenMethod(order) !== method) {
       throw new OrderError("method_mismatch", "A forma de pagamento mudou; refaça o fechamento do pedido");
+    }
+    // O pedido pode ter perdido a vez: confere o cupom antes de cobrar com o desconto.
+    if (order.couponCode && order.couponDiscountCents > 0) {
+      const { result } = await checkCoupon(
+        tx,
+        order.couponCode,
+        { subtotalCents: order.subtotalCents, userId: order.userId, email: order.customerEmail },
+        { exceptOrderId: order.id, chargeMinutes },
+      );
+      if (!result.ok) throw new OrderError("coupon", `${result.message} Altere o pedido para continuar.`);
     }
 
     const [open] = await tx
@@ -321,6 +444,10 @@ export function applyGatewayPayment(
         await audit(tx, orderId, "payment_amount_mismatch", { ...detail, expectedCents: order.totalCents });
         return done(null);
       }
+      // Cupom antes dos lotes, como no fechamento, para as travas não se cruzarem.
+      if (order.couponId) {
+        await tx.select({ id: coupons.id }).from(coupons).where(eq(coupons.id, order.couponId)).for("no key update");
+      }
       try {
         // Transação aninhada: se faltar estoque, o pagamento continua registrado.
         await tx.transaction((nested) => confirmSaleIn(nested, orderId));
@@ -332,10 +459,22 @@ export function applyGatewayPayment(
       return done(await move(tx, order, "paid", hooks, { paidAt: new Date() }));
     }
 
+    // Outras cobranças deste pedido, depois de gravada a atual.
+    const others = async () =>
+      (await tx.select().from(payments).where(eq(payments.orderId, orderId))).filter(
+        (p) => p.providerPaymentId !== update.id,
+      );
+    const analyzing = async () =>
+      (await others()).some((p) => p.status === "pending" && p.providerStatus === "in_process");
+
     if (state === "refunded") {
       if (order.status === "canceled") return done(null);
       await audit(tx, orderId, "payment_refunded", detail);
-      if (!canTransition(order.status, "canceled")) return done(null);
+      if (order.status === "processing" && !(await analyzing())) return done(await move(tx, order, "pending", hooks));
+      // Só cancela um pedido pago que ficou sem nenhuma cobrança que o quite.
+      if (order.status !== "paid") return done(null);
+      const stillPaid = (await others()).some((p) => p.status === "paid" && p.amountCents === order.totalCents);
+      if (stillPaid) return done(null);
       await cancelStockIn(tx, orderId, "Pagamento estornado");
       return done(await move(tx, order, "canceled", hooks, { canceledAt: new Date() }));
     }
@@ -344,7 +483,9 @@ export function applyGatewayPayment(
       return done(await move(tx, order, "processing", hooks));
     }
     // Recusado: o pedido volta a aguardar pagamento e o cliente pode tentar de novo.
-    if (state === "failed" && order.status === "processing") return done(await move(tx, order, "pending", hooks));
+    if (state === "failed" && order.status === "processing" && !(await analyzing())) {
+      return done(await move(tx, order, "pending", hooks));
+    }
     return done(null);
   });
 }

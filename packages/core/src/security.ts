@@ -20,7 +20,13 @@ export function createRateLimiter({ maxKeys = 10_000, now = Date.now }: { maxKey
     return ++window.count <= limit;
   }
 
-  return Object.assign(allow, { size: () => windows.size });
+  /** O limite já foi atingido? Não conta como tentativa. */
+  const reached = (key: string, limit: number) => {
+    const window = windows.get(key);
+    return !!window && now() < window.resetAt && window.count >= limit;
+  };
+
+  return Object.assign(allow, { reached, size: () => windows.size });
 }
 
 /**

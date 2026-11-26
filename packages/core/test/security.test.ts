@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { clientIpFrom, createRateLimiter } from "../src";
 
+describe("consulta sem consumir", () => {
+  it("diz se o limite já foi atingido", () => {
+    let time = 0;
+    const limiter = createRateLimiter({ now: () => time });
+    expect(limiter.reached("k", 2)).toBe(false);
+    limiter("k", 2, 1000);
+    expect(limiter.reached("k", 2)).toBe(false);
+    limiter("k", 2, 1000);
+    expect(limiter.reached("k", 2)).toBe(true);
+    expect(limiter.reached("k", 2)).toBe(true);
+    time = 1000;
+    expect(limiter.reached("k", 2)).toBe(false);
+  });
+});
+
 describe("limite de requisições", () => {
   it("permite até o limite por janela e libera na seguinte", () => {
     let time = 0;

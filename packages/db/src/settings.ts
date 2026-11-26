@@ -2,8 +2,12 @@ import { inArray, sql } from "drizzle-orm";
 import { storeSettings } from "../schema";
 import type { Db } from "./client";
 
-export function listStoreSettings(db: Db) {
-  return db.select({ key: storeSettings.key, value: storeSettings.value }).from(storeSettings);
+export async function listStoreSettings(db: Db) {
+  // Lido como texto: o Drizzle interpreta de novo um valor de texto, e "11999999999" viraria número.
+  const rows = await db
+    .select({ key: storeSettings.key, value: sql<string>`${storeSettings.value}::text` })
+    .from(storeSettings);
+  return rows.map(({ key, value }): { key: string; value: unknown } => ({ key, value: JSON.parse(value) }));
 }
 
 /**

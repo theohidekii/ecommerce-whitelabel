@@ -48,7 +48,7 @@ describe("o que cada mudança dispara", () => {
   it.each([
     ["cart", "pending", ["email", "reminder"]],
     ["pending", "processing", ["email"]],
-    ["pending", "paid", ["email"]],
+    ["pending", "paid", ["email", "purchase"]],
     ["paid", "shipped", ["email"]],
     ["shipped", "delivered", ["email"]],
     ["paid", "canceled", ["email"]],
@@ -56,5 +56,12 @@ describe("o que cada mudança dispara", () => {
     ["processing", "pending", []],
   ] as const)("de %s para %s", (from, to, jobs) => {
     expect(jobsForChange(from, to)).toEqual(jobs);
+  });
+});
+
+describe("fechar de novo o mesmo pedido", () => {
+  it("não manda outro e-mail nem outro lembrete", () => {
+    expect(jobsForChange("cart", "pending", true)).toEqual([]);
+    expect(jobsForChange("pending", "paid", true)).toEqual(["email", "purchase"]);
   });
 });

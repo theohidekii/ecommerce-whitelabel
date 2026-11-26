@@ -22,7 +22,7 @@ describe("schema.sql em banco vazio", () => {
     expect(readFileSync(schemaPath, "utf8").replaceAll("\r\n", "\n")).toBe(buildSchemaSql());
   });
 
-  it("cria as 24 tabelas, cada uma com created_at e updated_at", async () => {
+  it("cria as 25 tabelas, cada uma com created_at e updated_at", async () => {
     const { rows } = await db.pool.query(`
       SELECT t.table_name, count(c.column_name)::int AS stamps
       FROM information_schema.tables t
@@ -31,7 +31,7 @@ describe("schema.sql em banco vazio", () => {
        AND c.column_name IN ('created_at', 'updated_at')
       WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
       GROUP BY t.table_name`);
-    expect(rows).toHaveLength(24);
+    expect(rows).toHaveLength(25);
     expect(rows.filter((r) => r.stamps !== 2)).toEqual([]);
   });
 

@@ -1,12 +1,13 @@
 import type { CheckoutData } from "@skale/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addToCart, applyCoupon, getCart } from "../src/cart";
+import { dashboardCounts } from "../src/admin";
+import { addToCart, applyCoupon, checkoutBasis, getCart } from "../src/cart";
 import { createDb, type Db } from "../src/client";
 import {
   applyGatewayPayment,
   cancelOrder,
   getOrderByToken,
-  placeOrder,
+  placeOrder as placeWithBasis,
   recordWebhookEvent,
   reopenOrder,
   startPayment,
@@ -40,6 +41,16 @@ const data = (over: Partial<CheckoutData> = {}, email = "cliente@example.test"):
 });
 
 let sequence = 0;
+
+/** Fecha como a loja faz: com o resumo do carrinho cotado e, aqui, sem limite por visitante. */
+async function placeOrder(db: Db, token: string | null, input: Omit<Parameters<typeof placeWithBasis>[2], "quotedBasis">) {
+  const view = await getCart(db, token, { pricing });
+  return placeWithBasis(db, token, {
+    ...input,
+    quotedBasis: view ? checkoutBasis(view.items, view.totals.couponDiscountCents) : "",
+    holdLimits: { openOrders: 1000, dailyCheckouts: 1000, openCents: null },
+  });
+}
 
 /** Produto novo (R$ 100,00 por unidade) com o estoque pedido. */
 async function product(stock: number) {
@@ -182,7 +193,7 @@ describe("pagamento", () => {
 
     // O mesmo cliente não usa o cupom de novo.
     await expect(order({ coupon: "BEMVINDO10", email: "cupom@example.test" })).rejects.toMatchObject({
-      code: "coupon",
+      code: "coupon_used",
     });
   });
 
@@ -293,5 +304,91 @@ describe("webhooks (idempotência)", () => {
     expect(retry).toMatchObject({ id: first.id, shouldProcess: true });
     await updateWebhookEvent(client, first.id, "processed");
     expect((await recordWebhookEvent(client, { ...event, payload: {} })).shouldProcess).toBe(false);
+  });
+});
+
+describe("estorno de uma cobrança que não quitou o pedido", () => {
+  const second = (orderId: number, over: Partial<GatewayUpdate> = {}) =>
+    gateway(orderId, { id: `outra-${orderId}`, ...over });
+
+  it("não cancela um pedido pago por outra cobrança", async () => {
+    const placed = await order();
+    await applyGatewayPayment(client, gateway(placed.orderId));
+    await applyGatewayPayment(client, second(placed.orderId));
+    await applyGatewayPayment(client, second(placed.orderId, { status: "refunded" }));
+    expect(await statusOf(placed.token)).toBe("paid");
+    expect(await stockOf(placed.sku)).toEqual([[8, 0]]);
+    expect(await alerts(placed.orderId)).toContain("payment_refunded");
+  });
+
+  it("não cancela um pedido que ainda aguarda pagamento", async () => {
+    const placed = await order();
+    await applyGatewayPayment(client, gateway(placed.orderId, { amountCents: 100 }));
+    await applyGatewayPayment(client, gateway(placed.orderId, { amountCents: 100, status: "refunded" }));
+    expect(await statusOf(placed.token)).toBe("pending");
+    expect(await stockOf(placed.sku)).toEqual([[10, 2]]);
+  });
+
+  it("pedido em análise cuja única cobrança foi estornada volta a aguardar", async () => {
+    const placed = await order();
+    await applyGatewayPayment(client, gateway(placed.orderId, { status: "in_process" }));
+    await applyGatewayPayment(client, gateway(placed.orderId, { status: "refunded" }));
+    expect(await statusOf(placed.token)).toBe("pending");
+  });
+
+  it("recusa de uma cobrança não tira da análise se outra continua analisando", async () => {
+    const placed = await order();
+    await applyGatewayPayment(client, gateway(placed.orderId, { status: "in_process" }));
+    await applyGatewayPayment(client, second(placed.orderId, { status: "rejected" }));
+    expect(await statusOf(placed.token)).toBe("processing");
+  });
+
+  it("o painel conta o estorno entre os pedidos que pedem atenção", async () => {
+    const before = (await dashboardCounts(client)).attention;
+    const placed = await order();
+    await applyGatewayPayment(client, gateway(placed.orderId));
+    await applyGatewayPayment(client, gateway(placed.orderId, { status: "refunded" }));
+    expect((await dashboardCounts(client)).attention).toBe(before + 1);
+  });
+});
+
+describe("avisos ao fechar de novo", () => {
+  it("marca o segundo fechamento do mesmo pedido como repetido", async () => {
+    const changes: { to: string; repeated?: boolean | undefined }[] = [];
+    const hooks = { onStatusChange: async (_tx: unknown, change: (typeof changes)[number]) => void changes.push(change) };
+    const item = await product(10);
+    const { token } = await addToCart(client, null, item.variantId, 1);
+    const close = async () => {
+      const view = (await getCart(client, token, { pricing }))!;
+      await placeWithBasis(
+        client,
+        token,
+        {
+          data: data({}, "repete@example.test"),
+          quote,
+          pricing,
+          reservationTtlMinutes: 30,
+          quotedBasis: checkoutBasis(view.items, view.totals.couponDiscountCents),
+        },
+        hooks,
+      );
+    };
+    await close();
+    await reopenOrder(client, token);
+    await close();
+    expect(changes.map((c) => c.repeated)).toEqual([false, true]);
+  });
+});
+
+describe("medição de audiência", () => {
+  it("guarda o identificador do visitante só quando ele é informado", async () => {
+    const item = await product(10);
+    const { token } = await addToCart(client, null, item.variantId, 1);
+    const input = { data: data({}, "medida@example.test"), quote, pricing, reservationTtlMinutes: 30 };
+    await placeOrder(client, token, { ...input, analyticsClientId: "1.2" });
+    expect((await getOrderByToken(client, token))?.analyticsClientId).toBe("1.2");
+    await reopenOrder(client, token);
+    await placeOrder(client, token, input);
+    expect((await getOrderByToken(client, token))?.analyticsClientId).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createStoreConfigLoader, parseStoreConfig, themeCssVariables, validateStoreSettings } from "../src";
+import { createStoreConfigLoader, isDarkColor, parseStoreConfig, themeCssVariables, validateStoreSettings } from "../src";
 
 const rows = (settings: Record<string, unknown>) =>
   Object.entries(settings).map(([key, value]) => ({ key, value }));
@@ -139,5 +139,15 @@ describe("createStoreConfigLoader", () => {
     });
     await expect(load()).rejects.toThrow("banco fora");
     await expect(load()).resolves.toMatchObject({ name: "Loja" });
+  });
+});
+
+describe("cor escura", () => {
+  it.each(["#000000", "#111827", "#1f2937", "#00f", "#333"])("%s é escura", (color) => {
+    expect(isDarkColor(color)).toBe(true);
+  });
+
+  it.each(["#ffffff", "#f3f4f6", "#fff", "#ffcc00", "#a3e635"])("%s é clara", (color) => {
+    expect(isDarkColor(color)).toBe(false);
   });
 });

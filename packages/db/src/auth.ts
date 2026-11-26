@@ -3,11 +3,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { passwordProblem, staffPermissions, type Role } from "@skale/core";
 import { hashPassword, verifyPassword } from "@skale/core/passwords";
 import { and, asc, eq, gt, lt, ne, sql } from "drizzle-orm";
-import { auditLog, sessions, users } from "../schema";
+import { auditLog, loginAttempts, sessions, users } from "../schema";
 import type { Db } from "./client";
 
 export const SESSION_HOURS = 12;
+/** Erros seguidos de um mesmo endereço antes de ele ser bloqueado na conta. */
 const MAX_ATTEMPTS = 5;
+/** Teto da conta somando todos os endereços (ataque distribuído). */
+const MAX_ACCOUNT_ATTEMPTS = 50;
 const LOCK_MINUTES = 15;
 
 export class AuthError extends Error {
@@ -50,7 +53,44 @@ export async function createUser(
   return created.id;
 }
 
-export type LoginResult = { ok: true; token: string } | { ok: false; reason: "invalid" | "locked" };
+/** Um motivo só: dizer "bloqueado" revelaria quais e-mails são da equipe. */
+export type LoginResult = { ok: true; token: string } | { ok: false; reason: "invalid" };
+
+/**
+ * Conta a tentativa antes de conferir a senha, no próprio banco: tentativas
+ * simultâneas não passam do limite. Falso = bloqueado.
+ */
+function reserveAttempt(db: Db, userId: number, client: string) {
+  const until = sql`now() + make_interval(mins => ${LOCK_MINUTES}::integer)`;
+  return db.transaction(async (tx) => {
+    const [source] = await tx
+      .insert(loginAttempts)
+      .values({ userId, client, attempts: 1 })
+      .onConflictDoUpdate({
+        target: [loginAttempts.userId, loginAttempts.client],
+        // Um bloqueio vencido recomeça a contagem.
+        set: {
+          attempts: sql`case when ${loginAttempts.lockedUntil} is null then ${loginAttempts.attempts} + 1 else 1 end`,
+          lockedUntil: sql`case when ${loginAttempts.lockedUntil} is null and ${loginAttempts.attempts} + 1 >= ${MAX_ATTEMPTS}
+            then ${until} end`,
+        },
+        setWhere: sql`${loginAttempts.lockedUntil} is null or ${loginAttempts.lockedUntil} <= now()`,
+      })
+      .returning({ id: loginAttempts.id });
+    if (!source) return false;
+
+    const [account] = await tx
+      .update(users)
+      .set({
+        failedLoginAttempts: sql`case when ${users.lockedUntil} is null then ${users.failedLoginAttempts} + 1 else 1 end`,
+        lockedUntil: sql`case when ${users.lockedUntil} is null and ${users.failedLoginAttempts} + 1 >= ${MAX_ACCOUNT_ATTEMPTS}
+          then ${until} end`,
+      })
+      .where(and(eq(users.id, userId), sql`(${users.lockedUntil} is null or ${users.lockedUntil} <= now())`))
+      .returning({ id: users.id });
+    return !!account;
+  });
+}
 
 export async function login(
   db: Db,
@@ -61,39 +101,34 @@ export async function login(
     await verifyPassword(input.password, await (decoy ??= hashPassword("senha de comparacao")));
     return { ok: false, reason: "invalid" };
   }
-  if (user.lockedUntil && user.lockedUntil > new Date()) return { ok: false, reason: "locked" };
-
-  if (!(await verifyPassword(input.password, user.passwordHash))) {
-    // Incremento no próprio banco: tentativas simultâneas contam todas.
-    await db
-      .update(users)
-      .set({
-        failedLoginAttempts: sql`case when ${users.failedLoginAttempts} + 1 >= ${MAX_ATTEMPTS} then 0 else ${users.failedLoginAttempts} + 1 end`,
-        lockedUntil: sql`case when ${users.failedLoginAttempts} + 1 >= ${MAX_ATTEMPTS}
-          then now() + make_interval(mins => ${LOCK_MINUTES}::integer) else ${users.lockedUntil} end`,
-      })
-      .where(eq(users.id, user.id));
-    return { ok: false, reason: "invalid" };
-  }
-
-  // Confere de novo: outra tentativa pode ter bloqueado enquanto a senha era verificada.
-  const [unlocked] = await db
-    .update(users)
-    .set({ failedLoginAttempts: 0, lockedUntil: null })
-    .where(and(eq(users.id, user.id), sql`(${users.lockedUntil} is null or ${users.lockedUntil} <= now())`))
-    .returning({ id: users.id });
-  if (!unlocked) return { ok: false, reason: "locked" };
+  const client = input.ipAddress ?? "desconhecido";
+  const allowed = await reserveAttempt(db, user.id, client);
+  // Confere a senha mesmo bloqueado, para a resposta demorar o mesmo.
+  const matches = await verifyPassword(input.password, user.passwordHash);
+  if (!allowed || !matches) return { ok: false, reason: "invalid" };
 
   const token = randomBytes(32).toString("base64url");
-  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
-  await db.insert(sessions).values({
-    tokenHash: hashToken(token),
-    userId: user.id,
-    ipAddress: input.ipAddress ?? null,
-    userAgent: input.userAgent?.slice(0, 300) ?? null,
-    expiresAt: new Date(Date.now() + SESSION_HOURS * 3_600_000),
+  const opened = await db.transaction(async (tx) => {
+    // Só abre a sessão se a senha conferida ainda é a atual. A linha fica travada,
+    // então uma troca simultânea espera e apaga a sessão criada aqui.
+    const [unchanged] = await tx
+      .update(users)
+      .set({ failedLoginAttempts: 0, lockedUntil: null })
+      .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+      .returning({ id: users.id });
+    if (!unchanged) return false;
+    await tx.delete(loginAttempts).where(and(eq(loginAttempts.userId, user.id), eq(loginAttempts.client, client)));
+    await tx.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+    await tx.insert(sessions).values({
+      tokenHash: hashToken(token),
+      userId: user.id,
+      ipAddress: input.ipAddress ?? null,
+      userAgent: input.userAgent?.slice(0, 300) ?? null,
+      expiresAt: new Date(Date.now() + SESSION_HOURS * 3_600_000),
+    });
+    return true;
   });
-  return { ok: true, token };
+  return opened ? { ok: true, token } : { ok: false, reason: "invalid" };
 }
 
 export async function getSessionUser(db: Db, token: string | null) {
@@ -151,6 +186,7 @@ export async function resetPassword(db: Db, email: string, password: string) {
       .where(byEmail(email))
       .returning({ id: users.id });
     if (!user) throw new AuthError("Usuário não encontrado.");
+    await tx.delete(loginAttempts).where(eq(loginAttempts.userId, user.id));
     await tx.delete(sessions).where(eq(sessions.userId, user.id));
   });
 }

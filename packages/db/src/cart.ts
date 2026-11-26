@@ -2,7 +2,7 @@
  * Carrinho de visitante, identificado por um token secreto. O navegador envia só
  * variante e quantidade; preço, desconto e total saem sempre daqui.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   computeTotals,
   couponMessages,
@@ -46,7 +46,10 @@ export type CartErrorCode =
   | "off_step"
   | "insufficient"
   | "coupon"
-  | "empty";
+  | "coupon_used"
+  | "empty"
+  | "changed"
+  | "hold_limit";
 
 export class CartError extends Error {
   override name = "CartError";
@@ -114,7 +117,10 @@ export const problemMessages: Record<CartErrorCode, string> = {
   off_step: "A quantidade não segue o passo permitido para este produto.",
   insufficient: "Não há estoque para essa quantidade.",
   coupon: "Cupom inválido.",
+  coupon_used: couponMessages.already_used,
   empty: "O carrinho está vazio.",
+  changed: "Seu carrinho mudou durante o fechamento. Calcule o frete de novo.",
+  hold_limit: "Você já tem pedidos aguardando pagamento. Pague ou aguarde expirarem antes de fazer outro.",
 };
 
 const fail = (code: CartErrorCode): never => {
@@ -238,9 +244,73 @@ export async function readCartItems(db: Executor, orderId: number) {
 
 export type CartItem = Awaited<ReturnType<typeof readCartItems>>[number];
 
-async function findCoupon(db: Executor, code: string) {
-  const [coupon] = await db.select().from(coupons).where(eq(coupons.code, code));
+/**
+ * Resumo do que o frete e o desconto consideram. O fechamento compara com o
+ * carrinho travado: se mudou depois da cotação, o frete cotado não vale mais.
+ */
+export function checkoutBasis(
+  items: Pick<
+    CartItem,
+    | "variantId"
+    | "quantity"
+    | "totalCents"
+    | "weightGramsPerUnit"
+    | "packageLengthCm"
+    | "packageWidthCm"
+    | "packageHeightMmPerUnit"
+  >[],
+  couponDiscountCents: number,
+) {
+  const lines = items
+    .map((item) => [
+      item.variantId,
+      item.quantity,
+      item.totalCents,
+      item.weightGramsPerUnit,
+      item.packageLengthCm,
+      item.packageWidthCm,
+      item.packageHeightMmPerUnit,
+    ])
+    .sort((a, b) => Number(a[0]) - Number(b[0]));
+  return createHash("sha256").update(JSON.stringify([lines, couponDiscountCents])).digest("hex");
+}
+
+/** Cupom pelo código. `lock` serializa quem disputa os usos até o fim da transação. */
+async function findCoupon(db: Executor, code: string, lock: boolean) {
+  const query = db.select().from(coupons).where(eq(coupons.code, code));
+  // "no key update" não atrapalha quem só grava um carrinho apontando para o cupom.
+  const [coupon] = await (lock ? query.for("no key update") : query);
   return coupon ?? null;
+}
+
+/**
+ * Pedidos abertos que ocupam um uso do cupom: em análise, com estoque ainda
+ * reservado ou com uma cobrança criada há pouco.
+ */
+async function couponHolds(
+  db: Executor,
+  couponId: number,
+  who: { userId: number | null; email: string | null },
+  hold: { exceptOrderId: number; chargeMinutes: number },
+) {
+  const byUser = who.userId === null ? sql`false` : sql`o.user_id = ${who.userId}`;
+  const byEmail = who.email ? sql`lower(o.customer_email) = lower(${who.email})` : sql`false`;
+  const { rows } = await db.execute<{ total: number; mine: number }>(sql`
+    select count(*)::int as total,
+      (count(*) filter (where ${byUser} or ${byEmail}))::int as mine
+    from orders o
+    where o.coupon_id = ${couponId}
+      and o.id <> ${hold.exceptOrderId}
+      and (
+        o.status = 'processing'
+        or (o.status = 'pending' and (
+          exists (select 1 from reservations r join order_items i on i.id = r.order_item_id
+            where i.order_id = o.id and r.status = 'active' and r.expires_at > clock_timestamp())
+          or exists (select 1 from payments p where p.order_id = o.id and p.status = 'pending'
+            and p.created_at > clock_timestamp() - make_interval(mins => ${hold.chargeMinutes}::integer))
+        ))
+      )`);
+  return rows[0]!;
 }
 
 /** Um uso por cliente: pela conta ou pelo e-mail de um pedido já pago. */
@@ -257,19 +327,32 @@ async function alreadyUsed(db: Executor, couponId: number, userId: number | null
   return !!found;
 }
 
+/**
+ * Avalia o cupom. Com `hold` (no fechamento e na cobrança), o cupom fica travado
+ * e os pedidos abertos de outros também contam como usos.
+ */
 export async function checkCoupon(
   db: Executor,
   code: string,
   context: { subtotalCents: number; userId: number | null; email: string | null },
+  hold?: { exceptOrderId: number; chargeMinutes: number },
 ) {
-  const coupon = await findCoupon(db, code);
-  if (!coupon) return { coupon: null, result: { ok: false as const, message: couponMessages.not_found } };
-  const result = evaluateCoupon(coupon, {
-    subtotalCents: context.subtotalCents,
-    userId: context.userId,
-    today: todayIn(STORE_TIME_ZONE),
-    alreadyUsed: await alreadyUsed(db, coupon.id, context.userId, context.email),
-  });
+  const coupon = await findCoupon(db, code, !!hold);
+  if (!coupon) {
+    const missing = { ok: false as const, reason: "not_found" as const, message: couponMessages.not_found };
+    return { coupon: null, result: missing };
+  }
+  const open = hold ? await couponHolds(db, coupon.id, context, hold) : { total: 0, mine: 0 };
+  const result = evaluateCoupon(
+    // Quem já segura um uso ouve "já utilizado", mesmo que ele também tenha esgotado o limite.
+    { ...coupon, usageCount: open.mine > 0 ? 0 : coupon.usageCount + open.total },
+    {
+      subtotalCents: context.subtotalCents,
+      userId: context.userId,
+      today: todayIn(STORE_TIME_ZONE),
+      alreadyUsed: open.mine > 0 || (await alreadyUsed(db, coupon.id, context.userId, context.email)),
+    },
+  );
   return { coupon, result };
 }
 

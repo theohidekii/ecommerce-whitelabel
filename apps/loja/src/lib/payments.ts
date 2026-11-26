@@ -1,5 +1,12 @@
 import "server-only";
-import { applyGatewayPayment, failPayment, getOrderByToken, startPayment, type OrderDetails } from "@skale/db/orders";
+import {
+  applyGatewayPayment,
+  chargeMinutesFor,
+  failPayment,
+  getOrderByToken,
+  startPayment,
+  type OrderDetails,
+} from "@skale/db/orders";
 import { createMercadoPago, type NewPayment } from "@skale/integracoes";
 import { getDb } from "./db";
 import { orderHooks } from "./order-hooks";
@@ -29,11 +36,10 @@ export async function payOrder(token: string, card?: NewPayment["card"]) {
   if (!mercadoPago) throw new PaymentError("O pagamento não está configurado nesta loja.");
 
   const method = card ? "card" : "pix";
-  const payment = await startPayment(getDb(), token, method);
-  const { order } = payment;
   const store = await getStoreConfig();
-  // O Mercado Pago exige ao menos 30 minutos de validade no PIX.
-  const minutes = Math.max(30, store.reservationTtlMinutes);
+  const minutes = chargeMinutesFor(store.reservationTtlMinutes);
+  const payment = await startPayment(getDb(), token, method, minutes);
+  const { order } = payment;
 
   let result;
   try {

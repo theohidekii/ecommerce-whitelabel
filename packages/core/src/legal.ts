@@ -3,6 +3,7 @@
  * coletado ou compartilhado, atualize o texto. Não substituem revisão jurídica:
  * cada loja pode trocar o texto inteiro em `legal.*_text`.
  */
+import { consentCategories } from "./analytics";
 import { formatDocument, normalizeDocument } from "./documents";
 import type { StoreConfig } from "./store-config";
 
@@ -75,6 +76,46 @@ const reach = ({ contact }: StoreConfig) =>
 
 const section = (heading: string, ...paragraphs: string[]): LegalSection => ({ heading, paragraphs });
 
+const necessaryCookies =
+  "um para lembrar o seu carrinho e um para o acesso da equipe ao painel. Os serviços de pagamento e de verificação contra robôs podem usar os próprios cookies para funcionar.";
+
+function cookieSection({ analytics }: StoreConfig) {
+  const categories = consentCategories(analytics);
+  if (categories.length === 0) {
+    return section(
+      "Cookies",
+      `Usamos apenas cookies necessários: ${necessaryCookies} Não usamos cookies de publicidade nem de análise de audiência.`,
+    );
+  }
+  return section(
+    "Cookies",
+    `Cookies necessários: ${necessaryCookies} Há também um que guarda a sua escolha sobre cookies.`,
+    ...(analytics.ga4Id
+      ? [
+          "Análise de audiência (só se você aceitar): o Google Analytics registra as páginas visitadas, os produtos vistos, o carrinho e a compra, com um identificador do seu navegador e informações do aparelho.",
+        ]
+      : []),
+    ...(analytics.metaPixelId
+      ? [
+          "Publicidade (só se você aceitar): o Pixel da Meta (Facebook e Instagram) registra páginas, produtos e carrinho para medir anúncios e mostrar ofertas.",
+        ]
+      : []),
+    'Você pode mudar ou retirar a escolha quando quiser, em "Preferências de cookies", no rodapé.',
+  );
+}
+
+function sharing({ analytics }: StoreConfig) {
+  const measured = [
+    analytics.ga4Id && "Google (análise de audiência)",
+    analytics.metaPixelId && "Meta (publicidade)",
+  ].filter(Boolean);
+  return [
+    "Com quem participa da compra: Mercado Pago (pagamento); transportadoras e Melhor Envio (frete e entrega); ViaCEP (consulta do CEP); Cloudflare (hospedagem de imagens, cópias de segurança e verificação contra robôs); provedores de e-mail e de hospedagem; e autoridades, quando a lei exigir.",
+    ...(measured.length > 0 ? [`Com o seu consentimento, também com ${measured.join(" e ")}.`] : []),
+    "Alguns desses serviços podem processar dados fora do Brasil.",
+  ];
+}
+
 const templates: Record<LegalKind, (store: StoreConfig) => LegalSection[]> = {
   privacy: (store) => [
     section("Quem trata os seus dados", supplier(store), `Para falar sobre dados pessoais, escreva ${reach(store)}.`),
@@ -90,15 +131,8 @@ const templates: Record<LegalKind, (store: StoreConfig) => LegalSection[]> = {
       "Para cumprir obrigações fiscais, de defesa do consumidor e de guarda de registros (obrigação legal).",
       "Para prevenir fraudes e proteger a loja (legítimo interesse). Não vendemos os seus dados e não enviamos publicidade sem o seu consentimento.",
     ),
-    section(
-      "Com quem compartilhamos",
-      "Somente com quem participa da compra: Mercado Pago (pagamento); transportadoras e Melhor Envio (frete e entrega); ViaCEP (consulta do CEP); Cloudflare (hospedagem de imagens, cópias de segurança e verificação contra robôs); provedores de e-mail e de hospedagem; e autoridades, quando a lei exigir.",
-      "Alguns desses serviços podem processar dados fora do Brasil.",
-    ),
-    section(
-      "Cookies",
-      "Usamos apenas cookies necessários: um para lembrar o seu carrinho e um para o acesso da equipe ao painel. Os serviços de pagamento e de verificação contra robôs podem usar os próprios cookies para funcionar. Não usamos cookies de publicidade nem de análise de audiência.",
-    ),
+    section("Com quem compartilhamos", ...sharing(store)),
+    cookieSection(store),
     section(
       "Por quanto tempo guardamos",
       "Os dados do pedido são mantidos pelo prazo exigido pela legislação fiscal e para a defesa de direitos. Registros de acesso são mantidos por pelo menos seis meses (Marco Civil da Internet). Depois disso, os dados são apagados ou anonimizados.",

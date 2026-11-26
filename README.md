@@ -185,9 +185,11 @@ variáveis estiverem vazias.
 | `MERCADOPAGO_BASE_URL` | Deixe vazia. Serve para testar contra um servidor simulado |
 | `MELHORENVIO_TOKEN`, `MELHORENVIO_BASE_URL` | Cotação de frete |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | E-mails do pedido |
+| `SMTP_ALLOW_PLAINTEXT` | Deixe vazia. `true` permite enviar sem criptografia (só em teste local) |
 | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_PUBLIC_URL` | Fotos |
 | `R2_BACKUP_BUCKET`, `PG_DUMP` | Cópia do banco (bucket **privado**) |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Verificação no checkout e no login |
+| `GA4_API_SECRET` | [Registrar a compra paga](#cookies-e-medição) no Google Analytics |
 | `TRUSTED_PROXIES` | Quantos proxies há na frente do app (padrão 1; com Cloudflare, 2) |
 | `CREDENTIALS_KEY` | Reservada para guardar segredos no banco; ainda não usada |
 
@@ -209,7 +211,9 @@ pelo painel, na hora.
 | `legal.name`, `legal.document` | Razão social e CNPJ ou CPF ([Páginas legais](#páginas-legais)) | Rodapé sem identificação: **não venda assim** |
 | `legal.privacy_text`, `legal.terms_text`, `legal.returns_text` | Texto próprio das páginas legais | Modelo do sistema |
 | `shipping.config` | [Frete](#frete) | Não há entrega: o checkout não fecha |
+| `analytics.ga4_id`, `analytics.meta_pixel_id` | [Google Analytics e Meta Pixel](#cookies-e-medição) | Desligados, sem aviso de cookies |
 | `checkout.reservation_ttl_minutes` | Validade da reserva de estoque | 30 |
+| `checkout.hold_limits` | [Limites de quem não pagou](#limites-de-quem-não-pagou) | 3 abertos, 10 por dia, sem teto de valor |
 
 O dono da loja edita nome, textos, contato, taxas, reserva e frete em **Painel → Configurações**.
 Domínio, logo, cores e unidade ficam com quem administra o sistema:
@@ -239,6 +243,53 @@ erro na loja, para ela nunca usar um número que ninguém escolheu.
 
 O total é: produtos, menos o cupom, menos o desconto do PIX (ou mais o acréscimo do cartão), mais o
 frete. O frete não recebe desconto nem acréscimo. Um produto pode ter o próprio desconto no PIX.
+
+### Limites de quem não pagou
+
+Impedem que um visitante segure o estoque sem pagar. Valem por e-mail e por endereço de rede:
+
+```sql
+INSERT INTO store_settings (key, value) VALUES
+  ('checkout.hold_limits', '{"openOrders":3,"dailyCheckouts":10,"openCents":null}')
+ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+```
+
+| Campo | O que limita |
+|---|---|
+| `openOrders` | Pedidos aguardando pagamento com estoque reservado |
+| `dailyCheckouts` | Fechamentos (inclusive refazer o mesmo pedido) em 24 horas |
+| `openCents` | Valor total aguardando pagamento, em centavos; `null` = sem teto. Um pedido acima do teto é recusado |
+
+Compradores atrás do mesmo endereço (empresa, operadora de celular) dividem o limite: aumente se
+necessário. Em loja publicada, ligue também o Turnstile.
+
+**Cupom:** um pedido aberto já ocupa um uso enquanto o estoque estiver reservado ou houver cobrança
+em andamento. O cupom é conferido de novo na hora de cobrar.
+
+## Cookies e medição
+
+Sem nenhum identificador, a loja usa só cookies necessários e não mostra aviso. Para ligar, preencha
+em **Painel → Configurações**:
+
+| Campo | Onde pegar |
+|---|---|
+| `analytics.ga4_id` (`G-...`) | Google Analytics → Administrador → Fluxos de dados → Web |
+| `analytics.meta_pixel_id` (números) | Gerenciador de Eventos da Meta |
+
+Como funciona:
+
+- Nada é carregado antes de o visitante aceitar. Ele pode recusar, escolher por categoria e mudar
+  depois em **Preferências de cookies**, no rodapé.
+- As páginas do pedido, do painel e do login **nunca são medidas**: o endereço do pedido dá acesso a
+  ele.
+- Eventos: página vista, produto visto, item no carrinho e início do checkout.
+- **Compra paga:** enviada ao Google pelo servidor, com `GA4_API_SECRET` (no mesmo fluxo de dados,
+  em "Chaves secretas da API do Measurement Protocol"), só de quem aceitou a análise. O Meta ainda
+  não recebe a compra.
+- No Google Analytics, em **Medição otimizada**, desligue "Mudanças de página com base em eventos do
+  histórico do navegador": a loja já envia cada página, e ligado ela conta duas vezes.
+- Se a loja usa texto próprio de privacidade (`legal.privacy_text`), acrescente nele os cookies e
+  esses serviços.
 
 ## Unidade de venda
 
@@ -311,8 +362,9 @@ Como funciona:
 - Se o aviso não chegar, a página do pedido consulta o status sozinha enquanto estiver aberta.
 - Pagamento recusado não cancela o pedido: o cliente pode tentar de novo.
 - Aviso atrasado não desfaz um pedido pago.
-- Casos que pedem atenção (pago sem estoque, valor diferente, pago depois de cancelado) aparecem no
-  painel, no resumo e no histórico do pedido.
+- Casos que pedem atenção (pago sem estoque, valor diferente, pago depois de cancelado, estorno)
+  aparecem no painel, no resumo e no histórico do pedido.
+- Um estorno só cancela o pedido pago se nenhuma outra cobrança aprovada cobrir o total.
 - **Cancelar no painel não devolve o dinheiro.** O reembolso é feito no Mercado Pago.
 - Pedido sem pagamento **não é cancelado sozinho**. A reserva de estoque vence; o pedido continua
   na lista até alguém cancelar.
@@ -320,7 +372,9 @@ Como funciona:
 ## E-mails
 
 Com as variáveis `SMTP_*`, o cliente recebe um e-mail quando o pedido é criado, entra em análise, é
-pago, enviado, entregue ou cancelado, e um lembrete 30 minutos depois se ainda não pagou. Se o
+pago, enviado, entregue ou cancelado, e um lembrete 30 minutos depois se ainda não pagou. Reabrir e
+fechar de novo o mesmo pedido não repete o aviso nem o lembrete. Fora da porta 465, o servidor
+precisa oferecer STARTTLS. Se o
 servidor de e-mail falhar, a fila tenta de novo. O link de acompanhamento só aparece com
 `store.domain` preenchido.
 
@@ -343,7 +397,9 @@ pnpm admin senha email@exemplo.com
 
 `--plataforma` no comando `criar` cria uma conta que o dono da loja não consegue alterar pela tela
 de equipe. Senhas provisórias precisam ser trocadas no primeiro acesso. Cinco erros seguidos
-bloqueiam a conta por 15 minutos. A sessão dura 12 horas.
+vindos do mesmo endereço bloqueiam aquele endereço na conta por 15 minutos; 50 erros somando todos os
+endereços bloqueiam a conta. A tela responde o mesmo que para senha errada. `pnpm admin senha`
+libera na hora. A sessão dura 12 horas.
 
 ## Produtos, fotos e estoque
 

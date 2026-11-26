@@ -105,3 +105,37 @@ describe("formulário do checkout", () => {
     expect(parseCheckoutForm({}).ok).toBe(false);
   });
 });
+
+describe("nome do comprador (vai no e-mail da loja)", () => {
+  const form = (name: string) =>
+    parseCheckoutForm({
+      name,
+      email: "a@example.test",
+      phone: "11988887777",
+      cpf: "52998224725",
+      zipCode: "01001000",
+      street: "Rua",
+      number: "1",
+      district: "B",
+      city: "C",
+      state: "SP",
+      shippingId: "pickup",
+      paymentMethod: "pix",
+    });
+
+  it.each(["Maria da Silva", "João D'Ávila-Souza Jr.", "J. R. Gonçalves", "Ana Lúcia O’Neill"])("aceita %s", (name) => {
+    expect(form(name).ok).toBe(true);
+  });
+
+  it.each([
+    "Acesse http://golpe.example",
+    "visite golpe.com agora",
+    "www.golpe",
+    "Maria\nSua conta foi bloqueada",
+    "Ganhe 1000 reais",
+    "Maria <b>",
+    "a".repeat(81),
+  ])("recusa %j", (name) => {
+    expect(form(name)).toMatchObject({ ok: false, errors: { name: expect.any(String) } });
+  });
+});

@@ -56,6 +56,7 @@ export async function syncAction(_state: ActionState, form: FormData) {
 }
 
 export async function reopenAction(_state: ActionState, form: FormData): Promise<ActionState> {
+  if (!(await allowVisitor("reopen", 10, 10))) return TOO_MANY;
   const token = tokenOf(form);
   const result = await attempt(async () => {
     await cancelOpenPayments(token);
