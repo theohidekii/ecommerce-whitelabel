@@ -3,11 +3,13 @@
  * `instrumentation.ts`.
  */
 import { buildOrderEmail, parseStoreConfig } from "@skale/core";
+import type { OrderHooks } from "@skale/db/orders";
 import { createDb, type Db } from "@skale/db/client";
-import { getOrderById } from "@skale/db/orders";
+import { chargeMinutesFor, getOrderById } from "@skale/db/orders";
 import { createOrderQueue, type OrderJob, type OrderQueue } from "@skale/db/queue";
 import { listStoreSettings } from "@skale/db/settings";
 import { createGa4, createMailer, smtpConfigFromEnv } from "@skale/integracoes";
+import { closeOpenCharges, expireUnpaidOrders, getMercadoPago } from "./charges";
 
 const globals = globalThis as { skaleQueue?: Promise<OrderQueue> | undefined };
 
@@ -61,6 +63,27 @@ async function sendEmail(db: Db, job: OrderJob, kind: "status" | "reminder") {
   await createMailer(smtp).send({ to: order.customerEmail, ...email });
 }
 
+/** Os mesmos efeitos de uma mudança de status feita por uma ação da loja. */
+const queueHooks: OrderHooks = {
+  onStatusChange: async (tx, change) => (await getOrderQueue()).onStatusChange(tx, change),
+};
+
+async function closeCharges(db: Db, job: OrderJob) {
+  const gateway = getMercadoPago();
+  if (gateway) await closeOpenCharges(db, gateway, job.orderId, queueHooks);
+}
+
+/** Cancela os pedidos que passaram do prazo configurado sem pagamento. */
+export async function cancelUnpaidOrders(db: Db) {
+  const store = await readStore(db);
+  return expireUnpaidOrders(
+    db,
+    getMercadoPago(),
+    { afterHours: store.cancelUnpaidAfterHours, chargeMinutes: chargeMinutesFor(store.reservationTtlMinutes) },
+    queueHooks,
+  );
+}
+
 export async function startOrderWorkers() {
   const queue = await getOrderQueue();
   const db = createDb(process.env.DATABASE_URL!);
@@ -68,5 +91,6 @@ export async function startOrderWorkers() {
     email: (job) => sendEmail(db, job, "status"),
     reminder: (job) => sendEmail(db, job, "reminder"),
     purchase: (job) => sendPurchase(db, job),
+    charges: (job) => closeCharges(db, job),
   });
 }

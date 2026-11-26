@@ -16,6 +16,7 @@ const actionLabels: Record<string, string> = {
   payment_needs_attention: "Pagamento recebido fora de hora: verifique reembolso",
   payment_refunded: "Pagamento estornado",
   order_canceled: "Pedido cancelado",
+  order_expired: "Cancelado por falta de pagamento",
   order_shipped: "Marcado como enviado",
   order_delivered: "Marcado como entregue",
 };
@@ -94,7 +95,8 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                 Confirmar cancelamento
               </button>
               <p className="w-full text-sm text-muted-foreground">
-                O estoque volta. O reembolso, se houver, é feito no Mercado Pago.
+                O estoque volta e as cobranças em aberto são canceladas no Mercado Pago. O reembolso do que já foi
+                pago é feito lá.
               </p>
             </ActionForm>
           </details>

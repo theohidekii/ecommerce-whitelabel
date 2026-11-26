@@ -14,6 +14,7 @@ const queueName: Record<NotificationJob, string> = {
   email: "order.email",
   reminder: "order.reminder",
   purchase: "order.purchase",
+  charges: "order.charges",
 };
 
 /** Pedido ainda sem pagamento depois disto recebe um lembrete. */

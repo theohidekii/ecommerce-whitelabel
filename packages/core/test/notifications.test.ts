@@ -51,7 +51,8 @@ describe("o que cada mudança dispara", () => {
     ["pending", "paid", ["email", "purchase"]],
     ["paid", "shipped", ["email"]],
     ["shipped", "delivered", ["email"]],
-    ["paid", "canceled", ["email"]],
+    ["paid", "canceled", ["email", "charges"]],
+    ["pending", "canceled", ["email", "charges"]],
     ["pending", "cart", []],
     ["processing", "pending", []],
   ] as const)("de %s para %s", (from, to, jobs) => {

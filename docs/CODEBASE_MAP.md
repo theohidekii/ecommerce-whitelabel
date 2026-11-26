@@ -110,7 +110,7 @@ Ordem das travas: pedido primeiro, depois os lotes em ordem de id (`lockOrder` e
 
 - `placeOrder` exige `quotedBasis` (resumo do carrinho cotado) e aplica `checkout.hold_limits`; os limites são contados pelos registros `order_placed` do `audit_log`.
 - Ordem das travas no fechamento e no pagamento: pedido, cupom, lotes.
-- Cancelar pelo painel não cancela as cobranças abertas no Mercado Pago, e o reembolso é manual.
+- Todo cancelamento enfileira `order.charges`, que fecha as cobranças abertas (`apps/loja/src/lib/charges.ts`); o reembolso é manual. `instrumentation.ts` cancela a cada minuto os pedidos vencidos.
 - Sem SMTP, o job de e-mail conclui sem enviar e não tenta depois.
 - Limite de tentativas e cache de configuração valem por processo (um processo por loja).
 - `TRUSTED_PROXIES` errado faz o limite valer para o IP errado.

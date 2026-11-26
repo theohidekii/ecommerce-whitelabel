@@ -213,6 +213,7 @@ pelo painel, na hora.
 | `shipping.config` | [Frete](#frete) | Não há entrega: o checkout não fecha |
 | `analytics.ga4_id`, `analytics.meta_pixel_id` | [Google Analytics e Meta Pixel](#cookies-e-medição) | Desligados, sem aviso de cookies |
 | `checkout.reservation_ttl_minutes` | Validade da reserva de estoque | 30 |
+| `checkout.cancel_unpaid_after_hours` | [Cancelar pedido sem pagamento](#pagamento) após estas horas (0 = nunca) | 24 |
 | `checkout.hold_limits` | [Limites de quem não pagou](#limites-de-quem-não-pagou) | 3 abertos, 10 por dia, sem teto de valor |
 
 O dono da loja edita nome, textos, contato, taxas, reserva e frete em **Painel → Configurações**.
@@ -366,8 +367,12 @@ Como funciona:
   aparecem no painel, no resumo e no histórico do pedido.
 - Um estorno só cancela o pedido pago se nenhuma outra cobrança aprovada cobrir o total.
 - **Cancelar no painel não devolve o dinheiro.** O reembolso é feito no Mercado Pago.
-- Pedido sem pagamento **não é cancelado sozinho**. A reserva de estoque vence; o pedido continua
-  na lista até alguém cancelar.
+- Pedido sem pagamento é **cancelado sozinho** depois de `checkout.cancel_unpaid_after_hours` (24
+  horas; 0 desliga; também no painel), contadas do último fechamento. Antes, a loja consulta o
+  Mercado Pago: quem pagou, está com o pagamento em análise ou acabou de gerar uma cobrança não é
+  cancelado. Sem resposta do Mercado Pago, o pedido espera a próxima rodada (a cada minuto).
+- Ao cancelar um pedido (sozinho, no painel ou por estorno), as cobranças em aberto são canceladas no
+  Mercado Pago pela fila, que tenta de novo se falhar.
 
 ## E-mails
 

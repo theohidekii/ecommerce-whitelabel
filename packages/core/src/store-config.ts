@@ -101,6 +101,8 @@ const ruleSettings = {
   "shipping.config": shippingConfigSchema,
   "checkout.reservation_ttl_minutes": positiveInt,
   "checkout.hold_limits": holdLimits,
+  // Zero desliga. O teto (30 dias) evita um número digitado errado.
+  "checkout.cancel_unpaid_after_hours": z.int().min(0).max(720),
 };
 
 const settings = { ...displaySettings, ...ruleSettings };
@@ -129,6 +131,8 @@ export type StoreConfig = {
   stockUnit: z.output<typeof stockUnit>;
   reservationTtlMinutes: number;
   holdLimits: HoldLimits;
+  /** Horas até cancelar um pedido sem pagamento; zero = nunca. */
+  cancelUnpaidAfterHours: number;
   shipping: ShippingConfig;
   warnings: string[];
 };
@@ -188,6 +192,7 @@ export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}
     stockUnit: read("stock.unit") ?? { symbol: "un", scale: 1, min: 1, step: 1, singleLot: false },
     reservationTtlMinutes: read("checkout.reservation_ttl_minutes") ?? 30,
     holdLimits: read("checkout.hold_limits") ?? defaultHoldLimits,
+    cancelUnpaidAfterHours: read("checkout.cancel_unpaid_after_hours") ?? 24,
     shipping: read("shipping.config") ?? shippingConfigSchema.parse({}),
     warnings,
   };

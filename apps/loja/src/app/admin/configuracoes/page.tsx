@@ -36,6 +36,7 @@ async function saveAction(_state: ActionState, form: FormData) {
       "pricing.pix_discount_bps": read.optionalPercent("pix", "Desconto no PIX") ?? 0,
       "pricing.card_surcharge_bps": read.optionalPercent("card", "Acréscimo no cartão") ?? 0,
       "checkout.reservation_ttl_minutes": read.integer("ttl", "Validade da reserva"),
+      "checkout.cancel_unpaid_after_hours": read.integer("cancelAfter", "Cancelar sem pagamento"),
     };
     const emptied: string[] = [];
     for (const [key] of textKeys) {
@@ -93,10 +94,11 @@ export default async function Settings() {
             <Field key={key} label={label} name={key} defaultValue={text(key)} />
           ),
         )}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Desconto no PIX (%)" name="pix" inputMode="decimal" defaultValue={moneyValue(number("pricing.pix_discount_bps") ?? 0)} />
           <Field label="Acréscimo no cartão (%)" name="card" inputMode="decimal" defaultValue={moneyValue(number("pricing.card_surcharge_bps") ?? 0)} />
           <Field label="Reserva de estoque (min)" name="ttl" inputMode="numeric" required defaultValue={number("checkout.reservation_ttl_minutes") ?? 30} />
+          <Field label="Cancelar sem pagamento (horas; 0 = nunca)" name="cancelAfter" inputMode="numeric" required defaultValue={number("checkout.cancel_unpaid_after_hours") ?? 24} />
         </div>
         <Area
           label="Frete (JSON)"

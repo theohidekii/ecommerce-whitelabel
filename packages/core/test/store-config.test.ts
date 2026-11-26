@@ -151,3 +151,18 @@ describe("cor escura", () => {
     expect(isDarkColor(color)).toBe(false);
   });
 });
+
+describe("prazo de pedido sem pagamento", () => {
+  const read = (value?: unknown) =>
+    parseStoreConfig(value === undefined ? [] : rows({ "checkout.cancel_unpaid_after_hours": value })).cancelUnpaidAfterHours;
+
+  it("é de 24 horas por padrão e zero desliga", () => {
+    expect(read()).toBe(24);
+    expect(read(0)).toBe(0);
+    expect(read(72)).toBe(72);
+  });
+
+  it.each([-1, 1.5, "24", 10_000])("recusa %j", (value) => {
+    expect(() => read(value)).toThrow("checkout.cancel_unpaid_after_hours");
+  });
+});

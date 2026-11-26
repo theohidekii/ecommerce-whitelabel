@@ -59,6 +59,7 @@ describe("fila de avisos", () => {
         },
         reminder: async () => {},
         purchase: async () => {},
+        charges: async () => {},
       },
       { pollingIntervalSeconds: 0.5, retryDelaySeconds: 1 },
     );

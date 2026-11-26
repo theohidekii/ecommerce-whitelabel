@@ -1268,6 +1268,9 @@ INSERT INTO store_settings (key, value) VALUES
 -- INSERT INTO store_settings (key, value) VALUES
 --   ('checkout.hold_limits', '{"openOrders":3,"dailyCheckouts":10,"openCents":null}');
 
+-- Pedido sem pagamento é cancelado após estas horas (0 = nunca). Sem a linha: 24. Também no painel.
+-- INSERT INTO store_settings (key, value) VALUES ('checkout.cancel_unpaid_after_hours', '24');
+
 -- Medição de audiência (também no painel). Sem as linhas: só cookies necessários.
 -- INSERT INTO store_settings (key, value) VALUES
 --   ('analytics.ga4_id', '"G-XXXXXXXXXX"'),

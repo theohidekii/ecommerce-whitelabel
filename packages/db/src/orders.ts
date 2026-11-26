@@ -16,7 +16,7 @@ import {
   type PaymentState,
   type ShippingQuote,
 } from "@skale/core";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { auditLog, couponRedemptions, coupons, orderItems, orders, payments, webhookEvents } from "../schema";
 import {
   CartError,
@@ -542,6 +542,66 @@ export function advanceOrder(
     });
     await audit(tx, orderId, `order_${to}`, { trackingCode: tracking }, input.actorUserId);
     return change;
+  });
+}
+
+// ---------------------------------------------------------------- falta de pagamento
+
+export type ExpiryRules = {
+  /** Horas aguardando pagamento antes de cancelar; zero desliga. */
+  afterHours: number;
+  /** Uma cobrança criada há menos que isto ainda pode ser paga. */
+  chargeMinutes: number;
+  /** Momento de referência; só os testes informam. */
+  now?: Date;
+};
+
+/** Ids no gateway das cobranças do pedido que ainda não foram resolvidas. */
+export async function listOpenCharges(db: Db, orderId: number) {
+  const rows = await db
+    .select({ id: payments.providerPaymentId })
+    .from(payments)
+    .where(and(eq(payments.orderId, orderId), eq(payments.status, "pending"), isNotNull(payments.providerPaymentId)))
+    .orderBy(asc(payments.id));
+  return rows.map((row) => row.id!);
+}
+
+/**
+ * Pedido aguardando pagamento além do prazo, contado do último fechamento, sem
+ * dinheiro recebido e sem cobrança recente.
+ */
+function isExpired({ afterHours, chargeMinutes, now }: ExpiryRules) {
+  const clock = now ? sql`${now.toISOString()}::timestamptz` : sql`clock_timestamp()`;
+  return sql`${orders.status} = 'pending'
+    and coalesce(
+      (select max(a.created_at) from audit_log a where a.entity_type = 'order'
+        and a.entity_id = ${orders.id}::text and a.action = 'order_placed'),
+      ${orders.updatedAt}) < ${clock} - make_interval(hours => ${afterHours}::integer)
+    and not exists (select 1 from payments p where p.order_id = ${orders.id} and (
+      p.status in ('paid', 'refunded')
+      or (p.status = 'pending' and p.created_at > ${clock} - make_interval(mins => ${chargeMinutes}::integer))))`;
+}
+
+export async function listExpiredOrders(db: Db, rules: ExpiryRules, limit = 200) {
+  if (rules.afterHours <= 0) return [];
+  const rows = await db.select({ id: orders.id }).from(orders).where(isExpired(rules)).orderBy(asc(orders.id)).limit(limit);
+  return rows.map((row) => row.id);
+}
+
+/** Cancela um pedido vencido, conferindo de novo com a linha travada. */
+export function expireOrder(db: Db, orderId: number, rules: ExpiryRules, hooks: OrderHooks = {}) {
+  return db.transaction(async (tx) => {
+    const order = await lockOrderById(tx, orderId);
+    if (!order || rules.afterHours <= 0) return false;
+    const [still] = await tx
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(eq(orders.id, orderId), isExpired(rules)));
+    if (!still) return false;
+    await cancelStockIn(tx, orderId, "Falta de pagamento");
+    await audit(tx, orderId, "order_expired", { afterHours: rules.afterHours });
+    await move(tx, order, "canceled", hooks, { canceledAt: new Date() });
+    return true;
   });
 }
 

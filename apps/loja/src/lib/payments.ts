@@ -3,19 +3,18 @@ import {
   applyGatewayPayment,
   chargeMinutesFor,
   failPayment,
+  getOrderById,
   getOrderByToken,
   startPayment,
   type OrderDetails,
 } from "@skale/db/orders";
-import { createMercadoPago, type NewPayment } from "@skale/integracoes";
+import type { NewPayment } from "@skale/integracoes";
+import { closeOpenCharges, getMercadoPago } from "./charges";
 import { getDb } from "./db";
 import { orderHooks } from "./order-hooks";
 import { getStoreConfig } from "./store-config";
 
-export function getMercadoPago() {
-  const token = process.env.MERCADOPAGO_ACCESS_TOKEN;
-  return token ? createMercadoPago(token, undefined, process.env.MERCADOPAGO_BASE_URL) : null;
-}
+export { getMercadoPago };
 
 export class PaymentError extends Error {
   override name = "PaymentError";
@@ -64,6 +63,13 @@ export async function payOrder(token: string, card?: NewPayment["card"]) {
     throw new PaymentError("Não foi possível processar o pagamento. Confira os dados e tente de novo.");
   }
   await applyGatewayPayment(getDb(), result, orderHooks);
+  // O pedido foi cancelado enquanto a cobrança era criada: fecha a que acabou de nascer.
+  if ((await getOrderById(getDb(), order.id))?.status === "canceled") {
+    await closeOpenCharges(getDb(), mercadoPago, order.id, orderHooks).catch((error: unknown) =>
+      console.error(`Falha ao cancelar a cobrança do pedido ${order.id}`, error),
+    );
+    throw new PaymentError("Este pedido foi cancelado.");
+  }
   return result;
 }
 

@@ -19,8 +19,11 @@ export type NotifiableOrder = {
   }[];
 };
 
-/** `purchase` registra a compra paga na medição de audiência. */
-export type NotificationJob = "email" | "reminder" | "purchase";
+/**
+ * `purchase` registra a compra paga na medição de audiência; `charges` cancela no
+ * gateway as cobranças abertas de um pedido cancelado.
+ */
+export type NotificationJob = "email" | "reminder" | "purchase" | "charges";
 
 export function jobsForChange(
   from: OrderStatus,
@@ -31,7 +34,8 @@ export function jobsForChange(
   // Um aviso de fechamento por pedido: reabrir e fechar não vira envio em série.
   if (to === "pending") return from === "cart" && !repeated ? ["email", "reminder"] : [];
   if (to === "paid") return ["email", "purchase"];
-  return ["processing", "shipped", "delivered", "canceled"].includes(to) ? ["email"] : [];
+  if (to === "canceled") return ["email", "charges"];
+  return ["processing", "shipped", "delivered"].includes(to) ? ["email"] : [];
 }
 
 const messages: Record<Exclude<OrderStatus, "cart"> | "reminder", [subject: string, body: string]> = {
