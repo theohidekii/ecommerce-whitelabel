@@ -1,0 +1,73 @@
+import { themeCssVariables } from "@skale/core";
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { CSSProperties, ReactNode } from "react";
+import { getStoreConfig } from "@/lib/store-config";
+import "./globals.css";
+
+// A loja é lida do banco do cliente em tempo de execução; o build não precisa de banco.
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { name, domain } = await getStoreConfig();
+  return {
+    title: { default: name, template: `%s | ${name}` },
+    ...(domain && URL.canParse(`https://${domain}`) ? { metadataBase: new URL(`https://${domain}`) } : {}),
+  };
+}
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const store = await getStoreConfig();
+  const { email, phone, whatsapp, address } = store.contact;
+  const contacts = [
+    email && { label: "E-mail", value: email },
+    phone && { label: "Telefone", value: phone },
+    whatsapp && { label: "WhatsApp", value: whatsapp },
+    address && { label: "Endereço", value: address },
+  ].filter((contact) => !!contact);
+
+  return (
+    <html lang="pt-BR" style={themeCssVariables(store.theme) as CSSProperties}>
+      <body className="flex min-h-dvh flex-col antialiased">
+        <header className="border-b border-border">
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
+            <Link href="/" className="flex items-center gap-3 text-lg font-semibold">
+              {store.logoUrl ? (
+                // <img> comum: a URL vem do banco e pode ser de qualquer host.
+                <img src={store.logoUrl} alt={store.name} className="h-10 w-auto" />
+              ) : (
+                store.name
+              )}
+            </Link>
+            <nav aria-label="Principal">
+              <Link href="/produtos" className="font-medium hover:underline">
+                Produtos
+              </Link>
+            </nav>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">{children}</main>
+
+        <footer className="border-t border-border bg-muted text-sm text-muted-foreground">
+          <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 sm:grid-cols-2">
+            <div className="space-y-2">
+              <p className="font-semibold text-foreground">{store.name}</p>
+              {store.footerText && <p className="whitespace-pre-line">{store.footerText}</p>}
+            </div>
+            {contacts.length > 0 && (
+              <dl className="space-y-1">
+                {contacts.map(({ label, value }) => (
+                  <div key={label} className="flex gap-2">
+                    <dt className="font-medium text-foreground">{label}:</dt>
+                    <dd className="break-all">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        </footer>
+      </body>
+    </html>
+  );
+}

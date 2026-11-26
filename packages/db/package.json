@@ -1,0 +1,27 @@
+{
+  "name": "@skale/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./schema/index.ts",
+    "./client": "./src/client.ts",
+    "./settings": "./src/settings.ts",
+    "./catalog": "./src/catalog.ts"
+  },
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "build:schema": "tsx scripts/build-schema.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "pg-boss": "12.40.0",
+    "@skale/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15"
+  }
+}

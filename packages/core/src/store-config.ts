@@ -1,0 +1,179 @@
+import { z } from "zod";
+
+/**
+ * Configuração de uma loja, lida de `store_settings`. Nada específico de cliente
+ * fica no código: os padrões são neutros.
+ *
+ * Valor visual ou de texto inválido cai no padrão e gera um aviso (um erro de
+ * digitação não derruba a loja). Regra de negócio inválida falha, para a loja
+ * nunca cobrar ou cortar com um número que ninguém escolheu.
+ */
+
+const color = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "use cor hexadecimal, ex.: #112233");
+
+const defaultTheme = {
+  primary: "#1f2937",
+  primaryForeground: "#ffffff",
+  background: "#ffffff",
+  foreground: "#111827",
+  muted: "#f3f4f6",
+  mutedForeground: "#4b5563",
+  border: "#e5e7eb",
+};
+
+export type StoreTheme = typeof defaultTheme;
+
+const themeColors = z.strictObject({
+  primary: color.optional(),
+  primaryForeground: color.optional(),
+  background: color.optional(),
+  foreground: color.optional(),
+  muted: color.optional(),
+  mutedForeground: color.optional(),
+  border: color.optional(),
+});
+
+const text = z.string().trim().min(1);
+/** Caminho do próprio site ou URL https. */
+const imageUrl = z.union([z.string().regex(/^\/(?![/\\])/), z.url({ protocol: /^https$/ })]);
+const basisPoints = z.int().min(0).max(10_000);
+const positiveInt = z.int().positive();
+
+const displaySettings = {
+  "store.name": text,
+  "store.domain": text,
+  "store.logo_url": imageUrl,
+  "store.footer_text": text,
+  "contact.email": z.email(),
+  "contact.phone": text,
+  "contact.whatsapp": text,
+  "contact.address": text,
+  "shipping.policy_text": text,
+  "theme.colors": themeColors,
+};
+
+const ruleSettings = {
+  "pricing.pix_discount_bps": basisPoints,
+  "pricing.card_surcharge_bps": basisPoints,
+  "cut.min_cm": positiveInt,
+  "cut.step_cm": positiveInt,
+  "checkout.reservation_ttl_minutes": positiveInt,
+};
+
+const settings = { ...displaySettings, ...ruleSettings };
+type Settings = typeof settings;
+export type SettingKey = keyof Settings;
+export type SettingRow = { key: string; value: unknown };
+
+export type StoreConfig = {
+  name: string;
+  domain: string | null;
+  logoUrl: string | null;
+  footerText: string | null;
+  contact: { email: string | null; phone: string | null; whatsapp: string | null; address: string | null };
+  shippingPolicyText: string | null;
+  theme: StoreTheme;
+  /** Taxas em pontos-base: 100 = 1%. */
+  pricing: { pixDiscountBps: number; cardSurchargeBps: number };
+  cut: { minCm: number; stepCm: number };
+  reservationTtlMinutes: number;
+  warnings: string[];
+};
+
+export type StoreEnv = { STORE_NAME?: string | undefined; STORE_DOMAIN?: string | undefined };
+
+const explain = (key: string, error: z.ZodError) =>
+  `${key}: ${error.issues.map((issue) => issue.message).join("; ")}`;
+
+export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}): StoreConfig {
+  const stored = new Map(rows.map((row) => [row.key, row.value]));
+  const warnings: string[] = [];
+
+  function read<K extends SettingKey>(key: K): z.output<Settings[K]> | undefined {
+    if (!stored.has(key)) return undefined;
+    const result = settings[key].safeParse(stored.get(key));
+    if (result.success) return result.data as z.output<Settings[K]>;
+    if (key in ruleSettings) throw new Error(explain(key, result.error));
+    warnings.push(explain(key, result.error));
+    return undefined;
+  }
+
+  const colors = Object.fromEntries(
+    Object.entries(read("theme.colors") ?? {}).filter(([, value]) => value !== undefined),
+  );
+
+  return {
+    name: read("store.name") ?? (env.STORE_NAME?.trim() || "Loja"),
+    domain: read("store.domain") ?? (env.STORE_DOMAIN?.trim() || null),
+    logoUrl: read("store.logo_url") ?? null,
+    footerText: read("store.footer_text") ?? null,
+    contact: {
+      email: read("contact.email") ?? null,
+      phone: read("contact.phone") ?? null,
+      whatsapp: read("contact.whatsapp") ?? null,
+      address: read("contact.address") ?? null,
+    },
+    shippingPolicyText: read("shipping.policy_text") ?? null,
+    theme: { ...defaultTheme, ...colors },
+    pricing: {
+      pixDiscountBps: read("pricing.pix_discount_bps") ?? 0,
+      cardSurchargeBps: read("pricing.card_surcharge_bps") ?? 0,
+    },
+    cut: { minCm: read("cut.min_cm") ?? 1, stepCm: read("cut.step_cm") ?? 1 },
+    reservationTtlMinutes: read("checkout.reservation_ttl_minutes") ?? 30,
+    warnings,
+  };
+}
+
+/** Validação estrita para gravar: recusa chave desconhecida e qualquer valor inválido. */
+export function validateStoreSettings(input: Record<string, unknown>): SettingRow[] {
+  const problems: string[] = [];
+  const rows: SettingRow[] = [];
+  for (const [key, value] of Object.entries(input)) {
+    if (!Object.hasOwn(settings, key)) {
+      problems.push(`${key}: chave desconhecida`);
+      continue;
+    }
+    const result = settings[key as SettingKey].safeParse(value);
+    if (result.success) rows.push({ key, value: result.data });
+    else problems.push(explain(key, result.error));
+  }
+  if (problems.length > 0) throw new Error(`Configuração inválida:\n${problems.join("\n")}`);
+  return rows;
+}
+
+export function themeCssVariables(theme: StoreTheme): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(theme).map(([token, value]) => [
+      `--store-${token.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
+      value,
+    ]),
+  );
+}
+
+type LoaderOptions = {
+  fetchSettings: () => Promise<readonly SettingRow[]>;
+  ttlMs: number;
+  env?: StoreEnv;
+  now?: () => number;
+};
+
+/** Cache em memória: um deploy atende uma única loja. */
+export function createStoreConfigLoader({ fetchSettings, ttlMs, env, now = Date.now }: LoaderOptions) {
+  let cached: { config: Promise<StoreConfig>; expiresAt: number } | undefined;
+
+  return function load(): Promise<StoreConfig> {
+    if (cached && now() < cached.expiresAt) return cached.config;
+    const config = fetchSettings().then((rows) => {
+      const parsed = parseStoreConfig(rows, env);
+      for (const warning of parsed.warnings) console.warn(`[store_settings] ${warning}`);
+      return parsed;
+    });
+    const entry = { config, expiresAt: now() + ttlMs };
+    cached = entry;
+    config.catch(() => {
+      if (cached === entry) cached = undefined;
+    });
+    return config;
+  };
+}

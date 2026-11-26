@@ -1,0 +1,29 @@
+{
+  "name": "skale-ecommerce",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm --filter @skale/loja typecheck",
+    "test": "vitest run",
+    "db:generate": "pnpm --filter @skale/db generate",
+    "db:schema": "pnpm --filter @skale/db build:schema",
+    "dev": "pnpm --filter @skale/loja dev",
+    "start": "pnpm --filter @skale/loja start",
+    "build": "pnpm --filter @skale/loja build",
+    "store:configure": "pnpm --filter @skale/loja store:configure",
+    "product:images": "pnpm --filter @skale/loja product:images"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

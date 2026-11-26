@@ -1,0 +1,174 @@
+import {
+  cutRules,
+  formatLength,
+  formatMoney,
+  inheritSpecs,
+  inheritText,
+  variantPriceCents,
+  type SearchParams,
+} from "@skale/core";
+import { listRelatedProducts } from "@skale/db/catalog";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ProductGrid } from "@/components/product-grid";
+import { ProductImage } from "@/components/product-image";
+import { getProduct } from "@/lib/catalog";
+import { getDb } from "@/lib/db";
+import { getStoreConfig } from "@/lib/store-config";
+
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<SearchParams> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const product = await getProduct((await params).slug);
+  if (!product) return {};
+  const description = inheritText(product.shortDescription, product.description)?.slice(0, 160);
+  return { title: product.name, ...(description ? { description } : {}) };
+}
+
+const chip = "rounded-md border px-3 py-2 text-sm";
+
+export default async function ProductPage({ params, searchParams }: Props) {
+  const product = await getProduct((await params).slug);
+  if (!product) notFound();
+  const store = await getStoreConfig();
+  const query = await searchParams;
+
+  const cut = cutRules(product, store.cut);
+  const available = (variant: { largestPieceCm: number }) => variant.largestPieceCm >= cut.minCm;
+  const variant =
+    product.variants.find((v) => String(v.id) === query.variante) ??
+    product.variants.find(available) ??
+    product.variants[0]!;
+
+  // Fotos ligadas à variante; sem ligação, todas as do produto.
+  const linked = product.images.filter((image) => variant.imageIds.includes(image.id));
+  const images = linked.length > 0 ? linked : product.images;
+  const photo =
+    images.find((image) => String(image.id) === query.foto) ?? images.find((image) => image.isCover) ?? images[0];
+
+  const price = variantPriceCents(variant, product);
+  const compareAt = product.compareAtPricePerMeterCents;
+  const description = inheritText(variant.description, product.description);
+  const attributes = [
+    ["Composição", product.composition],
+    ["Largura do rolo", formatLength(product.boltWidthCm)],
+    ["Gramatura", product.grammageGsm && `${product.grammageGsm} g/m²`],
+    ["Marca", product.brand],
+    ["Código", variant.sku],
+    ...Object.entries(inheritSpecs(variant.specs, product.specs)),
+  ].filter((row): row is [string, string] => typeof row[1] === "string" && row[1] !== "");
+
+  const related = await listRelatedProducts(getDb(), product, store.cut);
+  const href = (variantId: number, imageId?: number) =>
+    `/produto/${product.slug}?variante=${variantId}${imageId ? `&foto=${imageId}` : ""}`;
+
+  return (
+    <div className="space-y-12">
+      <nav aria-label="Caminho" className="text-sm text-muted-foreground">
+        <Link href="/produtos" className="hover:underline">
+          Produtos
+        </Link>
+        {" / "}
+        <Link href={`/produtos?categoria=${product.category.slug}`} className="hover:underline">
+          {product.category.name}
+        </Link>
+      </nav>
+
+      <div className="grid gap-8 md:grid-cols-2">
+        <div className="space-y-3">
+          <ProductImage storageKey={photo?.storageKey ?? null} alt={photo?.altText ?? product.name} />
+          {images.length > 1 && (
+            <ul className="grid grid-cols-5 gap-2">
+              {images.map((image, index) => (
+                <li key={image.id}>
+                  <Link
+                    href={href(variant.id, image.id)}
+                    scroll={false}
+                    aria-current={image.id === photo?.id}
+                    className="block rounded-md border-2 border-transparent aria-[current=true]:border-primary"
+                  >
+                    <ProductImage storageKey={image.storageKey} alt={image.altText ?? `Foto ${index + 1}`} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <div className="space-y-2">
+            <h1 className="text-3xl font-semibold text-balance">{product.name}</h1>
+            {product.shortDescription && <p className="text-muted-foreground">{product.shortDescription}</p>}
+          </div>
+
+          <p>
+            {compareAt !== null && compareAt > price && (
+              <s className="mr-3 text-muted-foreground">{formatMoney(compareAt)}</s>
+            )}
+            <strong className="text-3xl">{formatMoney(price)}</strong>
+            <span className="text-muted-foreground"> por metro</span>
+          </p>
+
+          {product.options.length > 0 && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-medium">{product.options.map((option) => option.name).join(" / ")}</h2>
+              <ul className="flex flex-wrap gap-2">
+                {product.variants.map((option) => (
+                  <li key={option.id}>
+                    <Link
+                      href={href(option.id)}
+                      scroll={false}
+                      aria-current={option.id === variant.id}
+                      className={`${chip} block border-border aria-[current=true]:border-primary aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground ${available(option) ? "" : "line-through opacity-60"}`}
+                    >
+                      {product.options.map((group) => option.optionValues[group.name]).join(" / ") || option.sku}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="space-y-1 rounded-md bg-muted p-4 text-sm">
+            {available(variant) ? (
+              <>
+                <p className="font-medium">Disponível: {formatLength(variant.availableCm)}</p>
+                <p>Maior peça contínua: {formatLength(variant.largestPieceCm)}</p>
+              </>
+            ) : (
+              <p className="font-medium">Indisponível no momento</p>
+            )}
+            <p>
+              Corte mínimo de {formatLength(cut.minCm)}, em passos de {formatLength(cut.stepCm)}.
+            </p>
+          </div>
+
+          <dl className="divide-y divide-border border-y border-border text-sm">
+            {attributes.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-4 py-2">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="text-right">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+
+      {description && (
+        <section className="max-w-prose space-y-2">
+          <h2 className="text-xl font-semibold">Descrição</h2>
+          {/* Texto puro: HTML vindo do banco não é interpretado. */}
+          <p className="whitespace-pre-line">{description}</p>
+        </section>
+      )}
+
+      {related.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="text-xl font-semibold">Da mesma categoria</h2>
+          <ProductGrid products={related} />
+        </section>
+      )}
+    </div>
+  );
+}

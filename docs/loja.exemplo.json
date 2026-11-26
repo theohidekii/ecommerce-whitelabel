@@ -1,0 +1,22 @@
+{
+  "store.name": "Nome da Loja",
+  "store.domain": "loja.example.com",
+  "store.footer_text": "Texto do rodapé.",
+  "contact.email": "contato@example.com",
+  "contact.whatsapp": "(00) 00000-0000",
+  "shipping.policy_text": "Prazos e regras de entrega.",
+  "theme.colors": {
+    "primary": "#1f2937",
+    "primaryForeground": "#ffffff",
+    "background": "#ffffff",
+    "foreground": "#111827",
+    "muted": "#f3f4f6",
+    "mutedForeground": "#4b5563",
+    "border": "#e5e7eb"
+  },
+  "pricing.pix_discount_bps": 0,
+  "pricing.card_surcharge_bps": 0,
+  "cut.min_cm": 50,
+  "cut.step_cm": 10,
+  "checkout.reservation_ttl_minutes": 30
+}

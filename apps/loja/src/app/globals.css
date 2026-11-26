@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+/* As variáveis --store-* vêm do banco (ver layout.tsx). */
+@theme inline {
+  --color-primary: var(--store-primary);
+  --color-primary-foreground: var(--store-primary-foreground);
+  --color-background: var(--store-background);
+  --color-foreground: var(--store-foreground);
+  --color-muted: var(--store-muted);
+  --color-muted-foreground: var(--store-muted-foreground);
+  --color-border: var(--store-border);
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
