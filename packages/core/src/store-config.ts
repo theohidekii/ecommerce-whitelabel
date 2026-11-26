@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidDocument, normalizeDocument } from "./documents";
 import { shippingConfigSchema, type ShippingConfig } from "./shipping";
 
 /**
@@ -52,6 +53,11 @@ const stockUnit = z.strictObject({
   singleLot: z.boolean().default(false),
 });
 
+const legalDocument = z
+  .string()
+  .refine(isValidDocument, "CNPJ ou CPF inválido")
+  .transform(normalizeDocument);
+
 const displaySettings = {
   "store.name": text,
   "store.domain": text,
@@ -63,6 +69,11 @@ const displaySettings = {
   "contact.address": text,
   "shipping.policy_text": text,
   "theme.colors": themeColors,
+  "legal.name": text,
+  "legal.document": legalDocument,
+  "legal.privacy_text": text,
+  "legal.terms_text": text,
+  "legal.returns_text": text,
 };
 
 const ruleSettings = {
@@ -85,6 +96,12 @@ export type StoreConfig = {
   footerText: string | null;
   contact: { email: string | null; phone: string | null; whatsapp: string | null; address: string | null };
   shippingPolicyText: string | null;
+  /** Identificação do fornecedor e textos que substituem os modelos legais. */
+  legal: {
+    name: string | null;
+    document: string | null;
+    texts: { privacy: string | null; terms: string | null; returns: string | null };
+  };
   theme: StoreTheme;
   /** Taxas em pontos-base: 100 = 1%. */
   pricing: { pixDiscountBps: number; cardSurchargeBps: number };
@@ -129,6 +146,15 @@ export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}
       address: read("contact.address") ?? null,
     },
     shippingPolicyText: read("shipping.policy_text") ?? null,
+    legal: {
+      name: read("legal.name") ?? null,
+      document: read("legal.document") ?? null,
+      texts: {
+        privacy: read("legal.privacy_text") ?? null,
+        terms: read("legal.terms_text") ?? null,
+        returns: read("legal.returns_text") ?? null,
+      },
+    },
     theme: { ...defaultTheme, ...colors },
     pricing: {
       pixDiscountBps: read("pricing.pix_discount_bps") ?? 0,

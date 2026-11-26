@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
 import { Turnstile } from "@/components/turnstile";
 import { field, primaryButton, secondaryButton } from "@/components/ui";
@@ -156,6 +157,21 @@ export function CheckoutForm({ turnstileSiteKey }: { turnstileSiteKey: string | 
           {state.error}
         </p>
       )}
+      <p className="text-sm text-muted-foreground">
+        Ao fechar o pedido, você concorda com os{" "}
+        <Link href="/termos" target="_blank" className="underline">
+          Termos de compra
+        </Link>{" "}
+        e declara ter lido a{" "}
+        <Link href="/privacidade" target="_blank" className="underline">
+          Política de privacidade
+        </Link>
+        . Você pode desistir em até 7 dias após o recebimento (
+        <Link href="/trocas-e-devolucoes" target="_blank" className="underline">
+          trocas e devoluções
+        </Link>
+        ).
+      </p>
       <Turnstile siteKey={turnstileSiteKey} attempt={state} />
       <button type="submit" disabled={sending || !selected} className={primaryButton}>
         {sending ? "Enviando..." : method === "pix" ? "Fechar pedido e gerar PIX" : "Fechar pedido e pagar"}

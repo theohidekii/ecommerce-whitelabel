@@ -7,3 +7,5 @@ export * from "./orders";
 export * from "./notifications";
 export * from "./admin";
 export * from "./security";
+export * from "./documents";
+export * from "./legal";

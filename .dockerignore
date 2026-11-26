@@ -1,0 +1,17 @@
+# Nada de segredos, dados de clientes ou arquivos locais dentro da imagem.
+**/node_modules
+**/.next
+**/.env
+**/.env.*
+**/*.tsbuildinfo
+**/next-env.d.ts
+**/coverage
+**/dist
+.git
+.claude
+_referencia
+backups
+**/*.dump
+**/*.pdf
+Dockerfile
+.dockerignore

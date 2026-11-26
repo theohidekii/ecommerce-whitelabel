@@ -16,6 +16,7 @@ Referência: jfxtech, commit `41f8e16`. O catálogo está em [catalogo.md](catal
 | Assinatura do webhook | Falhava em produção | Valida pelo `data.id` do endereço e pede só o formato assinado (`source_news=webhooks`) | **Provável** causa; confirmar com pagamento real. |
 | Frete | Origem, tabela e retirada fixas no código | Tudo em `shipping.config` | Nenhum dado de cliente no código. |
 | Avisos | n8n (WhatsApp) e e-mail | Só e-mail da própria loja, por fila | Decisão: não depender do n8n. |
+| Páginas de suporte | Textos fixos da loja anterior | Privacidade, termos e trocas montados com os dados da loja | Nenhum texto de cliente no código. |
 | Painel | Um perfil admin e permissões | Administrador, ou equipe com permissões por área | |
 
 ## Não portado, e por quê

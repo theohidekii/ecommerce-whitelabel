@@ -1,4 +1,4 @@
-import { themeCssVariables } from "@skale/core";
+import { legalIdentification, legalPages, themeCssVariables } from "@skale/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
@@ -23,6 +23,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const store = await getStoreConfig();
   const cartItems = await countCartItems(getDb(), await getCartToken());
   const { email, phone, whatsapp, address } = store.contact;
+  const identification = legalIdentification(store);
   const contacts = [
     email && { label: "E-mail", value: email },
     phone && { label: "Telefone", value: phone },
@@ -61,6 +62,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <div className="space-y-2">
               <p className="font-semibold text-foreground">{store.name}</p>
               {store.footerText && <p className="whitespace-pre-line">{store.footerText}</p>}
+              {identification && <p>{identification}</p>}
             </div>
             {contacts.length > 0 && (
               <dl className="space-y-1">
@@ -73,6 +75,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </dl>
             )}
           </div>
+          <nav aria-label="Informações legais" className="mx-auto flex w-full max-w-6xl flex-wrap gap-x-6 gap-y-2 px-4 pb-8">
+            {Object.values(legalPages).map((page) => (
+              <Link key={page.path} href={page.path} className="hover:underline">
+                {page.title}
+              </Link>
+            ))}
+          </nav>
         </footer>
       </body>
     </html>

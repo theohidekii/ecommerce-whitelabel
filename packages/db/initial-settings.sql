@@ -39,6 +39,8 @@ INSERT INTO store_settings (key, value) VALUES
 -- Opcionais: sem a linha, o item não aparece na loja. Descomente e preencha.
 -- INSERT INTO store_settings (key, value) VALUES
 --   ('store.domain', '"loja.example.com"'),
+--   ('legal.name', '"Razão social ou nome completo"'),  -- obrigatório para vender
+--   ('legal.document', '"CNPJ ou CPF válido"'),         -- obrigatório para vender
 --   ('store.logo_url', '"https://cdn.example.com/logo.png"'),
 --   ('store.footer_text', '"Texto do rodapé."'),
 --   ('contact.email', '"contato@example.com"'),

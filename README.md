@@ -25,13 +25,14 @@ quantidade e frete ficam no banco, nunca no código.
 10. [E-mails](#e-mails)
 11. [Painel](#painel)
 12. [Produtos, fotos e estoque](#produtos-fotos-e-estoque)
-13. [Segurança](#segurança)
-14. [Cópia do banco](#cópia-do-banco)
-15. [Publicar](#publicar)
-16. [Novo cliente: passo a passo](#novo-cliente-passo-a-passo)
-17. [Antes do primeiro cliente](#antes-do-primeiro-cliente)
-18. [Desenvolvimento](#desenvolvimento)
-19. [Problemas comuns](#problemas-comuns)
+13. [Páginas legais](#páginas-legais)
+14. [Segurança](#segurança)
+15. [Cópia do banco](#cópia-do-banco)
+16. [Publicar](#publicar)
+17. [Novo cliente: passo a passo](#novo-cliente-passo-a-passo)
+18. [Antes do primeiro cliente](#antes-do-primeiro-cliente)
+19. [Desenvolvimento](#desenvolvimento)
+20. [Problemas comuns](#problemas-comuns)
 
 ## O que o modelo faz
 
@@ -44,7 +45,8 @@ quantidade e frete ficam no banco, nunca no código.
 | Pedido | Página de acompanhamento, rastreio, e-mails automáticos e lembrete de pagamento |
 | Estoque | Por lotes, com reserva no checkout e baixa no pagamento, sem saldo negativo |
 | Painel | Pedidos, produtos, fotos, estoque, categorias, cupons, configurações e equipe |
-| Operação | Cópia do banco, limite de tentativas, Turnstile |
+| Legal | Privacidade, termos e trocas, com a identificação da loja no rodapé |
+| Operação | Cópia do banco, limite de tentativas, Turnstile, Dockerfile |
 
 Não há conta de cliente, boleto, favoritos na tela, relatórios nem importação por planilha. A lista
 completa está em [docs/portado.md](docs/portado.md).
@@ -204,6 +206,8 @@ pelo painel, na hora.
 | `pricing.pix_discount_bps` | Desconto no PIX (100 = 1%) | 0 |
 | `pricing.card_surcharge_bps` | Acréscimo no cartão (100 = 1%) | 0 |
 | `stock.unit` | [Unidade de venda](#unidade-de-venda) dos produtos novos | Por unidade |
+| `legal.name`, `legal.document` | Razão social e CNPJ ou CPF ([Páginas legais](#páginas-legais)) | Rodapé sem identificação: **não venda assim** |
+| `legal.privacy_text`, `legal.terms_text`, `legal.returns_text` | Texto próprio das páginas legais | Modelo do sistema |
 | `shipping.config` | [Frete](#frete) | Não há entrega: o checkout não fecha |
 | `checkout.reservation_ttl_minutes` | Validade da reserva de estoque | 30 |
 
@@ -396,6 +400,25 @@ COMMIT;
 
 </details>
 
+## Páginas legais
+
+`/privacidade`, `/termos` e `/trocas-e-devolucoes`, com links no rodapé e no checkout. Os modelos
+são montados com os dados da loja. Preencha em **Painel → Configurações**:
+
+- razão social (ou nome completo) e CNPJ ou CPF;
+- endereço e e-mail de contato.
+
+O Decreto 7.962/2013 exige que a loja se identifique; o painel avisa enquanto faltar algo.
+
+> Os modelos descrevem o que este sistema faz e as regras gerais do Código de Defesa do Consumidor
+> e da LGPD. **Não são parecer jurídico.** Peça a revisão de um advogado, principalmente se o
+> produto for personalizado, perecível ou sujeito a regra própria.
+
+Para trocar um texto, preencha o campo correspondente: texto simples, em que uma linha começando
+com `## ` vira título. Se você adicionar um serviço que receba dados dos clientes (análise de
+audiência, publicidade, outro meio de pagamento), atualize a política; cookies não necessários
+passam a exigir consentimento.
+
 ## Segurança
 
 - Senhas com scrypt; sessões guardadas só como hash, em cookie `httpOnly`.
@@ -426,7 +449,40 @@ Teste uma restauração antes de confiar na cópia.
 
 ## Publicar
 
-O build não precisa de banco; a aplicação lê o banco quando está rodando.
+O build não precisa de banco; a aplicação lê o banco quando está rodando. A mesma imagem serve
+para todos os clientes.
+
+### Com Docker (Coolify)
+
+No Coolify, crie a aplicação a partir do repositório, com o tipo **Dockerfile**, porta **3000** e
+as variáveis de ambiente do cliente. Aponte o domínio e ative o HTTPS. A verificação de saúde já
+está na imagem (`/api/health`).
+
+Para testar na sua máquina (a `DATABASE_URL` do arquivo precisa ser alcançável de dentro do
+contêiner; um banco local fica em `host.docker.internal`, não em `127.0.0.1`):
+
+```powershell
+docker build -t loja .
+```
+
+```powershell
+docker run --rm -p 3000:3000 --env-file cliente.env loja
+```
+
+Os comandos rodam dentro do contêiner, pelo terminal do Coolify ou com `docker exec`, a partir de
+`/app`:
+
+```sh
+cd /app && pnpm admin criar dono@exemplo.com "Nome"
+```
+
+A cópia diária é uma tarefa agendada no Coolify com `cd /app && pnpm backup`. Use
+`R2_BACKUP_BUCKET`: arquivos gravados dentro do contêiner somem a cada publicação.
+
+O `pg_dump` da imagem é o da versão 17. Para um servidor mais novo:
+`docker build --build-arg PG_MAJOR=18 -t loja .`
+
+### Sem Docker
 
 ```powershell
 pnpm install --frozen-lockfile
@@ -440,9 +496,8 @@ pnpm build
 pnpm start
 ```
 
-No servidor (Coolify ou outro), defina as variáveis de ambiente do cliente. A porta vem de `PORT`
-(padrão 3000). Rode **um processo por loja**: ele também envia os e-mails e libera reservas
-vencidas. O projeto ainda não tem Dockerfile.
+Defina as variáveis de ambiente do cliente. A porta vem de `PORT` (padrão 3000). Com ou sem
+Docker, rode **um processo por loja**: ele também envia os e-mails e libera reservas vencidas.
 
 ## Novo cliente: passo a passo
 
@@ -450,7 +505,8 @@ vencidas. O projeto ainda não tem Dockerfile.
 2. Copiar `database/setup.sql`, editar a configuração inicial e rodar no banco.
 3. Preparar as variáveis de ambiente a partir do `.env.example`.
 4. `pnpm admin criar ...` para o dono da loja.
-5. `pnpm store:configure loja-do-cliente.json` (nome, domínio, cores, unidade, frete).
+5. `pnpm store:configure loja-do-cliente.json` (nome, domínio, cores, unidade, frete, razão social
+   e CNPJ ou CPF). Conferir as páginas legais com um advogado.
 6. Cadastrar categorias, produtos, estoque e fotos pelo painel.
 7. Publicar, apontar o domínio e cadastrar o webhook no Mercado Pago.
 8. Agendar a cópia do banco.
@@ -470,6 +526,8 @@ Estes pontos só podem ser conferidos com contas reais:
 - [ ] E-mail chegando (e fora do spam).
 - [ ] Envio de foto para o **R2** e foto aparecendo na loja.
 - [ ] **Turnstile** no login e no checkout.
+- [ ] **Imagem Docker** construída e a loja respondendo em `/api/health` no servidor.
+- [ ] Razão social, CNPJ, endereço e e-mail no rodapé; páginas legais revisadas.
 - [ ] Cópia do banco enviada e **restaurada**.
 
 ## Desenvolvimento

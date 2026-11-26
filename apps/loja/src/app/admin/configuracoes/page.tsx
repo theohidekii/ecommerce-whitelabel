@@ -1,4 +1,4 @@
-import { shippingConfigSchema, validateStoreSettings } from "@skale/core";
+import { missingLegalData, shippingConfigSchema, validateStoreSettings } from "@skale/core";
 import { AdminError } from "@skale/db/admin";
 import { listStoreSettings, saveStoreSettings } from "@skale/db/settings";
 import { ActionForm, type ActionState } from "@/components/action-form";
@@ -7,7 +7,7 @@ import { primaryButton } from "@/components/ui";
 import { attempt, fields } from "@/lib/admin-form";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { resetStoreConfig } from "@/lib/store-config";
+import { getStoreConfig, resetStoreConfig } from "@/lib/store-config";
 
 /** Chaves de texto que o dono da loja edita. Tema e integrações ficam fora do painel. */
 const textKeys = [
@@ -18,6 +18,11 @@ const textKeys = [
   ["contact.whatsapp", "WhatsApp"],
   ["contact.address", "Endereço"],
   ["shipping.policy_text", "Texto sobre a entrega"],
+  ["legal.name", "Razão social ou nome completo"],
+  ["legal.document", "CNPJ ou CPF"],
+  ["legal.privacy_text", "Política de privacidade própria (vazio: modelo da loja)"],
+  ["legal.terms_text", "Termos de compra próprios (vazio: modelo da loja)"],
+  ["legal.returns_text", "Trocas e devoluções próprias (vazio: modelo da loja)"],
 ] as const;
 
 async function saveAction(_state: ActionState, form: FormData) {
@@ -65,10 +70,19 @@ export default async function Settings() {
   };
   const number = (key: string) => (typeof stored.get(key) === "number" ? (stored.get(key) as number) : null);
   const shipping = stored.get("shipping.config");
+  const missing = missingLegalData(await getStoreConfig());
 
   return (
     <div className="max-w-2xl space-y-4">
       <h1 className="text-2xl font-semibold">Configurações</h1>
+      {missing.length > 0 && (
+        <p role="alert" className="rounded-md border border-red-700 p-3 text-sm text-red-700">
+          Antes de vender, preencha: {missing.join(", ")}. A lei exige que a loja se identifique.
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Textos próprios usam texto simples: uma linha começando com &quot;## &quot; vira título.
+      </p>
       <ActionForm action={saveAction} className="space-y-4">
         {textKeys.map(([key, label]) =>
           key.endsWith("_text") ? (
