@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOrderEmail, jobsForChange, type NotifiableOrder } from "../src";
+import { buildAccountEmail, buildOrderEmail, jobsForChange, type NotifiableOrder } from "../src";
 
 const order: NotifiableOrder = {
   id: 12,
@@ -64,5 +64,24 @@ describe("fechar de novo o mesmo pedido", () => {
   it("não manda outro e-mail nem outro lembrete", () => {
     expect(jobsForChange("cart", "pending", true)).toEqual([]);
     expect(jobsForChange("pending", "paid", true)).toEqual(["email", "purchase"]);
+  });
+});
+
+describe("e-mail da conta", () => {
+  const link = "https://loja.example/conta/senha/abc";
+
+  it("manda o link para criar a senha", () => {
+    const email = buildAccountEmail({ name: "Maria <b>", existing: false }, { name: "Loja" }, link);
+    expect(email.subject).toContain("Loja");
+    expect(email.text).toContain(link);
+    expect(email.html).toContain(`href="${link}"`);
+    expect(email.html).not.toContain("<b>");
+  });
+
+  it("muda o texto para quem já tem conta", () => {
+    const created = buildAccountEmail({ name: "Ana", existing: false }, { name: "Loja" }, link);
+    const reset = buildAccountEmail({ name: "Ana", existing: true }, { name: "Loja" }, link);
+    expect(reset.subject).not.toBe(created.subject);
+    expect(reset.text).toContain("Se não foi você");
   });
 });

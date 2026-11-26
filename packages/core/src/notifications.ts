@@ -83,3 +83,23 @@ export function buildOrderEmail(
     html: `${paragraphs.join("")}<p>${escapeHtml(store.name)}</p>`,
   };
 }
+
+/** Link para criar a senha (conta nova) ou trocar (conta que já existe). */
+export function buildAccountEmail(account: { name: string; existing: boolean }, store: { name: string }, link: string) {
+  const subject = account.existing ? "troca de senha" : "confirme o seu cadastro";
+  const action = account.existing ? "Escolher nova senha" : "Criar a minha senha";
+  const lines = [
+    `Olá, ${account.name}.`,
+    account.existing
+      ? "Recebemos um pedido para trocar a senha da sua conta."
+      : "Para concluir o cadastro, crie a sua senha pelo link abaixo.",
+    "O link vale por 2 horas e só pode ser usado uma vez. Se não foi você, ignore este e-mail: nada muda.",
+  ];
+  const paragraphs = lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+  paragraphs.push(`<p><a href="${escapeHtml(link)}">${action}</a></p>`);
+  return {
+    subject: `${store.name}: ${subject}`,
+    text: [...lines, `${action}: ${link}`, store.name].join("\n\n"),
+    html: `${paragraphs.join("")}<p>${escapeHtml(store.name)}</p>`,
+  };
+}

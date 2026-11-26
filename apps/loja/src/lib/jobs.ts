@@ -2,11 +2,12 @@
  * Fila de avisos e quem a processa. Sem "server-only": também é usada pelo
  * `instrumentation.ts`.
  */
-import { buildOrderEmail, parseStoreConfig } from "@skale/core";
+import { buildAccountEmail, buildOrderEmail, parseStoreConfig } from "@skale/core";
 import type { OrderHooks } from "@skale/db/orders";
 import { createDb, type Db } from "@skale/db/client";
 import { chargeMinutesFor, getOrderById } from "@skale/db/orders";
-import { createOrderQueue, type OrderJob, type OrderQueue } from "@skale/db/queue";
+import { issueAccountLink } from "@skale/db/customers";
+import { createOrderQueue, type AccountJob, type OrderJob, type OrderQueue } from "@skale/db/queue";
 import { listStoreSettings } from "@skale/db/settings";
 import { createGa4, createMailer, smtpConfigFromEnv } from "@skale/integracoes";
 import { closeOpenCharges, expireUnpaidOrders, getMercadoPago } from "./charges";
@@ -50,6 +51,22 @@ async function sendPurchase(db: Db, job: OrderJob) {
   });
 }
 
+/** Conta de cliente: só existe com e-mail e domínio configurados, para o link chegar. */
+export async function accountsAvailable(db: Db) {
+  return !!smtpConfigFromEnv(process.env) && !!(await readStore(db)).domain;
+}
+
+async function sendAccountLink(db: Db, job: AccountJob) {
+  const smtp = smtpConfigFromEnv(process.env);
+  const store = await readStore(db);
+  if (!smtp || !store.domain) return;
+  const account = await issueAccountLink(db, job);
+  if (!account) return;
+  // O endereço vem sempre da configuração da loja, nunca do pedido de quem preencheu.
+  const link = `https://${store.domain}/conta/senha/${account.token}`;
+  await createMailer(smtp).send({ to: account.email, ...buildAccountEmail(account, store, link) });
+}
+
 async function sendEmail(db: Db, job: OrderJob, kind: "status" | "reminder") {
   const smtp = smtpConfigFromEnv(process.env);
   if (!smtp || job.to === "cart") return;
@@ -87,6 +104,7 @@ export async function cancelUnpaidOrders(db: Db) {
 export async function startOrderWorkers() {
   const queue = await getOrderQueue();
   const db = createDb(process.env.DATABASE_URL!);
+  await queue.workAccountLinks((job) => sendAccountLink(db, job));
   await queue.work({
     email: (job) => sendEmail(db, job, "status"),
     reminder: (job) => sendEmail(db, job, "reminder"),

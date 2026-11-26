@@ -383,6 +383,22 @@ precisa oferecer STARTTLS. Se o
 servidor de e-mail falhar, a fila tenta de novo. O link de acompanhamento só aparece com
 `store.domain` preenchido.
 
+## Conta do cliente
+
+Opcional para quem compra. Só aparece quando a loja tem **servidor de e-mail** (`SMTP_*`) e
+**`store.domain`**, porque a senha é criada por um link enviado ao cliente.
+
+| Tela | O que faz |
+|---|---|
+| `/conta/cadastro` | Pede nome e e-mail e envia o link para criar a senha (confirma o e-mail junto) |
+| `/conta/entrar` | Login do cliente (separado do da equipe) |
+| `/conta/recuperar` | Envia o link para trocar a senha |
+| `/conta` | Pedidos feitos com o e-mail da conta e endereços salvos |
+
+O link vale 2 horas, uma vez, com até 3 e-mails por hora por endereço. As telas respondem igual
+exista ou não a conta. Com a conta aberta, o checkout vem preenchido e guarda até 5 endereços. Ainda
+não há como o cliente excluir a conta sozinho: atenda o pedido direto no banco.
+
 ## Painel
 
 Em `/admin` (login em `/entrar`).

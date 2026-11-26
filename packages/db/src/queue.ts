@@ -8,6 +8,9 @@ import { PgBoss } from "pg-boss";
 import type { Transaction } from "./cart";
 
 export type OrderJob = { orderId: number; from: OrderStatus; to: OrderStatus };
+/** Pedido de link de senha. O link só é criado por quem envia: nunca fica na fila. */
+export type AccountJob = { email: string; name?: string | undefined };
+const ACCOUNT_QUEUE = "account.link";
 type Change = OrderJob & { repeated?: boolean | undefined };
 
 const queueName: Record<NotificationJob, string> = {
@@ -37,7 +40,7 @@ export async function createOrderQueue(connectionString: string) {
   const boss = new PgBoss({ connectionString, migrate: false, createSchema: false });
   boss.on("error", (error) => console.error("Fila de avisos", error));
   await boss.start();
-  for (const name of Object.values(queueName)) {
+  for (const name of [...Object.values(queueName), ACCOUNT_QUEUE]) {
     await boss.createQueue(name);
   }
 
@@ -79,6 +82,17 @@ export async function createOrderQueue(connectionString: string) {
           },
         );
       }
+    },
+
+    /** Responder igual exista ou não a conta: a procura acontece depois, na fila. */
+    async requestAccountLink(job: AccountJob) {
+      await boss.send(ACCOUNT_QUEUE, job, { retryLimit: 2, retryDelay: 60 });
+    },
+
+    async workAccountLinks(handler: (job: AccountJob) => Promise<void>, pollingIntervalSeconds = 2) {
+      await boss.work<AccountJob>(ACCOUNT_QUEUE, { pollingIntervalSeconds }, async (batch) => {
+        for (const { data } of batch) await handler(data);
+      });
     },
 
     stop: () => boss.stop(),

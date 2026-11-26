@@ -10,12 +10,14 @@ import {
   type ShippingQuote,
 } from "@skale/core";
 import { CartError, checkoutBasis } from "@skale/db/cart";
+import { saveAddress } from "@skale/db/customers";
 import { placeOrder } from "@skale/db/orders";
 import { StockError } from "@skale/db/stock";
 import { lookupZipCode } from "@skale/integracoes";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCartToken, getCurrentCart } from "@/lib/cart";
+import { getCustomer } from "@/lib/customer";
 import { getDb } from "@/lib/db";
 import { orderHooks } from "@/lib/order-hooks";
 import { payOrder, PaymentError } from "@/lib/payments";
@@ -66,6 +68,9 @@ export async function placeOrderAction(_state: CheckoutState, form: FormData): P
   }
   const refusals = `checkout-refused:${ip}`;
   if (rateLimit.reached(refusals, MAX_REFUSALS)) return { error: "Muitas tentativas. Tente de novo mais tarde." };
+  // Com a conta aberta, o pedido vai no e-mail dela: é por ele que aparece em "Meus pedidos".
+  const customer = await getCustomer();
+  if (customer) form.set("email", customer.email);
   const parsed = parseCheckoutForm(Object.fromEntries(form));
   if (!parsed.ok) return { error: "Confira os campos marcados.", fields: parsed.errors };
 
@@ -106,6 +111,13 @@ export async function placeOrderAction(_state: CheckoutState, form: FormData): P
     }
     if (error instanceof StockError) return { error: `${error.message}. Ajuste o carrinho.` };
     throw error;
+  }
+
+  if (customer) {
+    // O pedido já existe: falhar ao guardar o endereço não pode atrapalhar a compra.
+    await saveAddress(getDb(), customer.id, parsed.data.address).catch((error: unknown) =>
+      console.error("Falha ao guardar o endereço", error),
+    );
   }
 
   if (parsed.data.paymentMethod === "pix") {

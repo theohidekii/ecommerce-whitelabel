@@ -54,7 +54,7 @@ const required = (message: string, max = 200) => z.string().trim().min(1, messag
  * O nome abre o e-mail que a loja envia para o endereço digitado. Só letras e
  * pontuação de nome, em uma linha: assim não vira recado nem link para terceiros.
  */
-const personName = z
+export const personName = z
   .string()
   .trim()
   .min(3, "Informe o nome completo")

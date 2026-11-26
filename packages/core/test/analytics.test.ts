@@ -60,7 +60,7 @@ describe("consentimento", () => {
 });
 
 describe("páginas que não podem ser medidas", () => {
-  it.each(["/pedido/abc", "/pedido", "/admin", "/admin/pedidos/1", "/entrar"])("%s", (path) => {
+  it.each(["/pedido/abc", "/pedido", "/admin", "/admin/pedidos/1", "/entrar", "/conta", "/conta/senha/abc"])("%s", (path) => {
     expect(isPrivatePath(path)).toBe(true);
   });
 

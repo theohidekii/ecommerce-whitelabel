@@ -63,6 +63,7 @@ Regras garantidas pelo banco (`drizzle/0001_rules.sql`): saldo nunca negativo, r
 | `/`, `/produtos`, `/produto/[slug]`, `/carrinho`, `/checkout`, páginas legais | Visitante |
 | `/pedido/[token]` | Quem tem o token do pedido (é o mesmo do cookie do carrinho) |
 | `/entrar` | Equipe |
+| `/conta/*` | Cliente (cookie `account`); senha só por link de e-mail (`db/src/customers.ts`, fila `account.link`) |
 | `/admin/*` | Cada página e action chama `requireUser(área)`; o layout não protege |
 | `POST /api/webhooks/mercado-pago` | Mercado Pago, com assinatura HMAC |
 | `GET /api/health` | Público |

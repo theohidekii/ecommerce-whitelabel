@@ -15,6 +15,7 @@ import skaleOnDark from "@/assets/skale-ai-horizontal-fundo-escuro.svg";
 import skaleOnLight from "@/assets/skale-ai-horizontal-fundo-claro.svg";
 import { CookieConsent } from "@/components/cookie-consent";
 import { getCartToken } from "@/lib/cart";
+import { accountsEnabled, getCustomer } from "@/lib/customer";
 import { getDb } from "@/lib/db";
 import { getStoreConfig } from "@/lib/store-config";
 import "./globals.css";
@@ -35,6 +36,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const cartItems = await countCartItems(getDb(), await getCartToken());
   const { email, phone, whatsapp, address } = store.contact;
   const identification = legalIdentification(store);
+  const customer = await getCustomer();
   const consent = parseConsent((await cookies()).get(CONSENT_COOKIE)?.value);
   // O fundo do rodapé vem do tema da loja: usa a versão do logo que aparece sobre ele.
   const skaleLogo = isDarkColor(store.theme.muted) ? skaleOnDark : skaleOnLight;
@@ -62,6 +64,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <Link href="/produtos" className="font-medium hover:underline">
                 Produtos
               </Link>
+              {(customer || accountsEnabled(store)) && (
+                <Link href={customer ? "/conta" : "/conta/entrar"} className="font-medium hover:underline">
+                  {customer ? "Minha conta" : "Entrar"}
+                </Link>
+              )}
               <Link href="/carrinho" className="font-medium hover:underline">
                 Carrinho{cartItems > 0 && ` (${cartItems})`}
               </Link>

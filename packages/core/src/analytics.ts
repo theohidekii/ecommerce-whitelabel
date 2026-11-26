@@ -40,7 +40,7 @@ export const needsConsentAnswer = (consent: Consent, categories: ConsentCategory
  * O endereço do pedido dá acesso a ele, e o painel mostra dados de clientes:
  * nada disso pode chegar a um serviço de medição.
  */
-export const isPrivatePath = (path: string) => /^\/(pedido|admin|entrar)(\/|$)/.test(path);
+export const isPrivatePath = (path: string) => /^\/(pedido|admin|entrar|conta)(\/|$)/.test(path);
 
 export type TrackedLine = { sku: string; name: string; totalCents: number };
 export type EcommerceEventName = "view_item" | "add_to_cart" | "begin_checkout";

@@ -11,6 +11,7 @@
     "./cart": "./src/cart.ts",
     "./orders": "./src/orders.ts",
     "./queue": "./src/queue.ts",
+    "./customers": "./src/customers.ts",
     "./auth": "./src/auth.ts",
     "./admin": "./src/admin.ts",
     "./catalog": "./src/catalog.ts"

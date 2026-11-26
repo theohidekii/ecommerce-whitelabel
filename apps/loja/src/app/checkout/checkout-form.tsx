@@ -12,11 +12,34 @@ const format = (cents: number) => money.format(cents / 100);
 type Address = { street: string; number: string; complement: string; district: string; city: string; state: string };
 const emptyAddress: Address = { street: "", number: "", complement: "", district: "", city: "", state: "" };
 
-export function CheckoutForm({ turnstileSiteKey }: { turnstileSiteKey: string | undefined }) {
+export type CheckoutAccount = {
+  name: string;
+  email: string;
+  addresses: (Address & { id: number; zipCode: string })[];
+};
+
+export function CheckoutForm({
+  turnstileSiteKey,
+  account,
+}: {
+  turnstileSiteKey: string | undefined;
+  account: CheckoutAccount | null;
+}) {
+  const latest = account?.addresses[0];
+  const addressOf = (saved: CheckoutAccount["addresses"][number]): Address => {
+    const { street, number, complement, district, city, state } = saved;
+    return { street, number, complement, district, city, state };
+  };
   const [state, submit, sending] = useActionState<CheckoutState, FormData>(placeOrderAction, {});
   // Campos controlados: o envio com erro não apaga o que foi digitado.
-  const [values, setValues] = useState({ name: "", email: "", phone: "", cpf: "", zipCode: "" });
-  const [address, setAddress] = useState(emptyAddress);
+  const [values, setValues] = useState({
+    name: account?.name ?? "",
+    email: account?.email ?? "",
+    phone: "",
+    cpf: "",
+    zipCode: latest?.zipCode ?? "",
+  });
+  const [address, setAddress] = useState(latest ? addressOf(latest) : emptyAddress);
   const [options, setOptions] = useState<ShippingOption[] | null>(null);
   const [shippingId, setShippingId] = useState("");
   const [method, setMethod] = useState<"pix" | "card">("pix");
@@ -70,13 +93,35 @@ export function CheckoutForm({ turnstileSiteKey }: { turnstileSiteKey: string | 
       <fieldset className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-3 text-lg font-semibold">Seus dados</legend>
         {person("Nome completo", "name", { autoComplete: "name" })}
-        {person("E-mail", "email", { type: "email", autoComplete: "email" })}
+        {person("E-mail", "email", { type: "email", autoComplete: "email", readOnly: !!account })}
         {person("Telefone", "phone", { type: "tel", autoComplete: "tel" })}
         {person("CPF", "cpf", { inputMode: "numeric" })}
       </fieldset>
 
       <fieldset className="space-y-4">
         <legend className="mb-3 text-lg font-semibold">Entrega</legend>
+        {account && account.addresses.length > 1 && (
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">Endereço salvo</span>
+            <select
+              className={field}
+              defaultValue={latest?.id}
+              onChange={(event) => {
+                const saved = account.addresses.find((entry) => String(entry.id) === event.target.value);
+                if (!saved) return;
+                setAddress(addressOf(saved));
+                setValues((current) => ({ ...current, zipCode: saved.zipCode }));
+                setOptions(null);
+              }}
+            >
+              {account.addresses.map((saved) => (
+                <option key={saved.id} value={saved.id}>
+                  {saved.street}, {saved.number} · {saved.city}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="flex items-end gap-3">
           <div className="w-48">
             {input(

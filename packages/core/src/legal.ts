@@ -77,7 +77,7 @@ const reach = ({ contact }: StoreConfig) =>
 const section = (heading: string, ...paragraphs: string[]): LegalSection => ({ heading, paragraphs });
 
 const necessaryCookies =
-  "um para lembrar o seu carrinho e um para o acesso da equipe ao painel. Os serviços de pagamento e de verificação contra robôs podem usar os próprios cookies para funcionar.";
+  "um para lembrar o seu carrinho e um para manter a sessão de quem entra na própria conta ou no painel da equipe. Os serviços de pagamento e de verificação contra robôs podem usar os próprios cookies para funcionar.";
 
 function cookieSection({ analytics }: StoreConfig) {
   const categories = consentCategories(analytics);
@@ -122,6 +122,7 @@ const templates: Record<LegalKind, (store: StoreConfig) => LegalSection[]> = {
     section(
       "Quais dados coletamos",
       "Na compra: nome, e-mail, telefone, CPF e endereço de entrega, além dos itens e valores do pedido.",
+      "Se você criar uma conta (é opcional): nome, e-mail, a senha (guardada apenas de forma cifrada e irreversível) e os endereços usados, que você pode apagar na própria conta. A conta mostra os pedidos feitos com o mesmo e-mail.",
       "Automaticamente: endereço IP e informações do navegador, para segurança e para limitar abusos.",
       "Os dados do cartão são digitados em um formulário do Mercado Pago. Esta loja não recebe nem guarda o número do cartão.",
     ),

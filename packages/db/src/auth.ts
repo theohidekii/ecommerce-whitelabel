@@ -3,10 +3,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { passwordProblem, staffPermissions, type Role } from "@skale/core";
 import { hashPassword, verifyPassword } from "@skale/core/passwords";
 import { and, asc, eq, gt, lt, ne, sql } from "drizzle-orm";
-import { auditLog, loginAttempts, sessions, users } from "../schema";
+import { auditLog, loginAttempts, passwordResetTokens, sessions, users } from "../schema";
 import type { Db } from "./client";
 
 export const SESSION_HOURS = 12;
+export const CUSTOMER_SESSION_HOURS = 24 * 30;
 /** Erros seguidos de um mesmo endereço antes de ele ser bloqueado na conta. */
 const MAX_ATTEMPTS = 5;
 /** Teto da conta somando todos os endereços (ataque distribuído). */
@@ -17,7 +18,7 @@ export class AuthError extends Error {
   override name = "AuthError";
 }
 
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const byEmail = (email: string) => sql`lower(${users.email}) = lower(${email.trim()})`;
 
 /** Usado quando o e-mail não existe, para a resposta demorar o mesmo. */
@@ -37,23 +38,58 @@ export async function createUser(
   const email = input.email.trim().toLowerCase();
   const problem = passwordProblem(input.password, email);
   if (problem) throw new AuthError(problem);
-  const [created] = await db
-    .insert(users)
-    .values({
-      name: input.name.trim(),
-      email,
-      passwordHash: await hashPassword(input.password),
-      role: input.role,
-      permissions: input.permissions ?? [],
-      mustChangePassword: input.mustChangePassword ?? false,
-    })
-    .onConflictDoNothing()
-    .returning({ id: users.id });
-  if (!created) throw new AuthError("Já existe um usuário com este e-mail.");
-  return created.id;
+  const values = {
+    name: input.name.trim(),
+    email,
+    passwordHash: await hashPassword(input.password),
+    role: input.role,
+    permissions: input.permissions ?? [],
+    mustChangePassword: input.mustChangePassword ?? false,
+  };
+  const id = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(users).values(values).onConflictDoNothing().returning({ id: users.id });
+    if (created || input.role === "customer") return created?.id;
+    // O e-mail já é de um cliente (que pode ter se cadastrado antes): passa a ser da
+    // equipe com a senha nova, sem aproveitar nada do cadastro público.
+    const [promoted] = await tx
+      .update(users)
+      .set({ ...values, emailVerifiedAt: null, failedLoginAttempts: 0, lockedUntil: null })
+      .where(and(byEmail(email), eq(users.role, "customer")))
+      .returning({ id: users.id });
+    if (!promoted) return undefined;
+    await tx.delete(sessions).where(eq(sessions.userId, promoted.id));
+    await tx.delete(loginAttempts).where(eq(loginAttempts.userId, promoted.id));
+    await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, promoted.id));
+    return promoted.id;
+  });
+  if (!id) throw new AuthError("Já existe um usuário com este e-mail.");
+  return id;
 }
 
 /** Um motivo só: dizer "bloqueado" revelaria quais e-mails são da equipe. */
+/** Equipe (painel) e clientes (minha conta) entram por telas separadas. */
+export type Audience = "staff" | "customer";
+
+/** Cria a sessão e devolve o token; no banco fica só o hash. */
+export async function createSession(
+  tx: Pick<Db, "insert" | "delete">,
+  userId: number,
+  audience: Audience,
+  from: { ipAddress?: string | null; userAgent?: string | null },
+) {
+  const token = randomBytes(32).toString("base64url");
+  const hours = audience === "staff" ? SESSION_HOURS : CUSTOMER_SESSION_HOURS;
+  await tx.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+  await tx.insert(sessions).values({
+    tokenHash: hashToken(token),
+    userId,
+    ipAddress: from.ipAddress ?? null,
+    userAgent: from.userAgent?.slice(0, 300) ?? null,
+    expiresAt: new Date(Date.now() + hours * 3_600_000),
+  });
+  return token;
+}
+
 export type LoginResult = { ok: true; token: string } | { ok: false; reason: "invalid" };
 
 /**
@@ -94,10 +130,19 @@ function reserveAttempt(db: Db, userId: number, client: string) {
 
 export async function login(
   db: Db,
-  input: { email: string; password: string; ipAddress?: string | null; userAgent?: string | null },
+  input: {
+    email: string;
+    password: string;
+    audience?: Audience;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+  },
 ): Promise<LoginResult> {
+  const audience = input.audience ?? "staff";
   const [user] = await db.select().from(users).where(byEmail(input.email));
-  if (!user || user.role === "customer") {
+  const belongs =
+    !!user && (audience === "staff" ? user.role !== "customer" : user.role === "customer" && !!user.emailVerifiedAt);
+  if (!user || !belongs) {
     await verifyPassword(input.password, await (decoy ??= hashPassword("senha de comparacao")));
     return { ok: false, reason: "invalid" };
   }
@@ -107,8 +152,7 @@ export async function login(
   const matches = await verifyPassword(input.password, user.passwordHash);
   if (!allowed || !matches) return { ok: false, reason: "invalid" };
 
-  const token = randomBytes(32).toString("base64url");
-  const opened = await db.transaction(async (tx) => {
+  const token = await db.transaction(async (tx) => {
     // Só abre a sessão se a senha conferida ainda é a atual. A linha fica travada,
     // então uma troca simultânea espera e apaga a sessão criada aqui.
     const [unchanged] = await tx
@@ -116,19 +160,11 @@ export async function login(
       .set({ failedLoginAttempts: 0, lockedUntil: null })
       .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
       .returning({ id: users.id });
-    if (!unchanged) return false;
+    if (!unchanged) return null;
     await tx.delete(loginAttempts).where(and(eq(loginAttempts.userId, user.id), eq(loginAttempts.client, client)));
-    await tx.delete(sessions).where(lt(sessions.expiresAt, new Date()));
-    await tx.insert(sessions).values({
-      tokenHash: hashToken(token),
-      userId: user.id,
-      ipAddress: input.ipAddress ?? null,
-      userAgent: input.userAgent?.slice(0, 300) ?? null,
-      expiresAt: new Date(Date.now() + SESSION_HOURS * 3_600_000),
-    });
-    return true;
+    return createSession(tx, user.id, audience, input);
   });
-  return opened ? { ok: true, token } : { ok: false, reason: "invalid" };
+  return token ? { ok: true, token } : { ok: false, reason: "invalid" };
 }
 
 export async function getSessionUser(db: Db, token: string | null) {
@@ -211,7 +247,12 @@ export async function updateUserAccess(
   await db.transaction(async (tx) => {
     const [changed] = await tx
       .update(users)
-      .set({ role: access.role, permissions: access.role === "store_staff" ? permissions : [] })
+      .set({
+        role: access.role,
+        permissions: access.role === "store_staff" ? permissions : [],
+        // Quem sai da equipe só entra como cliente depois de confirmar o e-mail: a senha atual não vale lá.
+        ...(access.role === "customer" ? { emailVerifiedAt: null } : {}),
+      })
       // A conta da plataforma não é alterada pelo painel.
       .where(and(eq(users.id, userId), ne(users.role, "platform_admin")))
       .returning({ id: users.id });
