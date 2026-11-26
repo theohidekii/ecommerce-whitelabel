@@ -52,8 +52,8 @@ describe("schema.sql em banco vazio", () => {
     const orm = drizzle(db.pool, { schema, casing: "snake_case" });
     const rows = await orm.select().from(schema.products);
     expect(rows).toHaveLength(5);
-    expect(rows[0]?.pricePerMeterCents).toBeGreaterThan(0);
-    expect(rows[0]?.boltWidthCm).toBeGreaterThan(0);
+    expect(rows[0]?.priceCents).toBeGreaterThan(0);
+    expect(rows[0]).toMatchObject({ unitSymbol: "m", unitScale: 100, minQuantity: 50, singleLot: true });
   });
 });
 

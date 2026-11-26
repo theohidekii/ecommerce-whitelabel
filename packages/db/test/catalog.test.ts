@@ -26,8 +26,6 @@ afterAll(async () => {
   await db.drop();
 });
 
-const cut = { minCm: 50, stepCm: 10 };
-
 const query = (over: Partial<CatalogQuery> = {}): CatalogQuery => ({
   search: null,
   categories: [],
@@ -42,7 +40,7 @@ const query = (over: Partial<CatalogQuery> = {}): CatalogQuery => ({
 });
 
 const slugs = async (over: Partial<CatalogQuery> = {}) =>
-  (await searchProducts(client, query(over), cut)).items.map((item) => item.slug);
+  (await searchProducts(client, query(over))).items.map((item) => item.slug);
 
 /** Executa `run` dentro de uma alteração que é desfeita no fim. */
 async function withChange(change: string, undo: string, run: () => Promise<void>) {
@@ -56,7 +54,7 @@ async function withChange(change: string, undo: string, run: () => Promise<void>
 
 describe("listagem", () => {
   it("ordena por nome e informa o total", async () => {
-    const result = await searchProducts(client, query(), cut);
+    const result = await searchProducts(client, query());
     expect(result).toMatchObject({ total: 5, page: 1, pageCount: 1 });
     expect(result.items.map((item) => item.slug)).toEqual([
       "linho-misto",
@@ -109,10 +107,10 @@ describe("listagem", () => {
 
   it("usa o menor preço entre as variantes ativas", async () => {
     await withChange(
-      "UPDATE product_variants SET price_per_meter_cents = 1000 WHERE sku = 'LIN-CRU'",
-      "UPDATE product_variants SET price_per_meter_cents = NULL WHERE sku = 'LIN-CRU'",
+      "UPDATE product_variants SET price_cents = 1000 WHERE sku = 'LIN-CRU'",
+      "UPDATE product_variants SET price_cents = NULL WHERE sku = 'LIN-CRU'",
       async () => {
-        const [first] = (await searchProducts(client, query({ sort: "price_asc" }), cut)).items;
+        const [first] = (await searchProducts(client, query({ sort: "price_asc" }))).items;
         expect(first).toMatchObject({ slug: "linho-puro", priceCents: 1000, variesByVariant: true });
         expect(await slugs({ maxPriceCents: 1500 })).toEqual(["linho-puro"]);
       },
@@ -129,11 +127,11 @@ describe("listagem", () => {
   it("só considera em estoque quem tem uma peça do tamanho do corte mínimo", async () => {
     // A maior peça da tricoline tem 50 m.
     await withChange(
-      "UPDATE products SET min_cut_cm = 5001 WHERE slug = 'tricoline-lisa'",
-      "UPDATE products SET min_cut_cm = NULL WHERE slug = 'tricoline-lisa'",
+      "UPDATE products SET min_quantity = 5001 WHERE slug = 'tricoline-lisa'",
+      "UPDATE products SET min_quantity = 50 WHERE slug = 'tricoline-lisa'",
       async () => {
         expect(await slugs({ inStock: true })).not.toContain("tricoline-lisa");
-        const all = (await searchProducts(client, query(), cut)).items;
+        const all = (await searchProducts(client, query())).items;
         expect(all.find((item) => item.slug === "tricoline-lisa")?.inStock).toBe(false);
       },
     );
@@ -152,10 +150,10 @@ describe("listagem", () => {
   });
 
   it("pagina e corrige uma página além do fim", async () => {
-    const second = await searchProducts(client, query({ page: 2 }), cut, 2);
+    const second = await searchProducts(client, query({ page: 2 }), 2);
     expect(second).toMatchObject({ total: 5, page: 2, pageCount: 3 });
     expect(second.items.map((item) => item.slug)).toEqual(["meia-malha-penteada", "sarja-leve"]);
-    expect(await searchProducts(client, query({ page: 99 }), cut, 2)).toMatchObject({ page: 3, pageCount: 3 });
+    expect(await searchProducts(client, query({ page: 99 }), 2)).toMatchObject({ page: 3, pageCount: 3 });
   });
 
   it("conta os produtos visíveis por categoria, na ordem definida", async () => {
@@ -167,7 +165,7 @@ describe("listagem", () => {
   });
 
   it("mostra destaques e, sem nenhum, os mais novos", async () => {
-    expect((await listFeaturedProducts(client, cut, 3)).map((item) => item.slug)).toEqual([
+    expect((await listFeaturedProducts(client, 3)).map((item) => item.slug)).toEqual([
       "linho-puro",
       "tricoline-lisa",
     ]);
@@ -175,7 +173,7 @@ describe("listagem", () => {
       "UPDATE products SET featured = false",
       "UPDATE products SET featured = true WHERE slug IN ('linho-puro', 'tricoline-lisa')",
       async () => {
-        expect(await listFeaturedProducts(client, cut, 3)).toHaveLength(3);
+        expect(await listFeaturedProducts(client, 3)).toHaveLength(3);
       },
     );
   });
@@ -187,11 +185,13 @@ describe("página de produto", () => {
     expect(product).toMatchObject({
       name: "Tricoline Lisa",
       category: { slug: "algodao", name: "Algodão" },
-      boltWidthCm: 150,
+      unitSymbol: "m",
+      unitScale: 100,
+      specs: { Largura: "150 cm" },
       options: [{ name: "Cor", values: ["Azul", "Branco"] }],
       images: [],
     });
-    expect(product?.variants.map((v) => [v.sku, v.availableCm, v.largestPieceCm, v.imageIds])).toEqual([
+    expect(product?.variants.map((v) => [v.sku, v.available, v.largestLot, v.imageIds])).toEqual([
       ["TRI-AZUL", 5000, 5000, []],
       ["TRI-BRANCO", 4000, 4000, []],
     ]);
@@ -214,7 +214,7 @@ describe("página de produto", () => {
 
   it("sugere outros produtos da mesma categoria", async () => {
     const product = await getProductBySlug(client, "linho-puro");
-    const related = await listRelatedProducts(client, product!, cut);
+    const related = await listRelatedProducts(client, product!);
     expect(related.map((item) => item.slug)).toEqual(["linho-misto"]);
   });
 });
@@ -240,7 +240,7 @@ describe("imagens", () => {
       ["a", true],
       ["b", false],
     ]);
-    const list = (await searchProducts(client, query({ search: "sarja" }), cut)).items;
+    const list = (await searchProducts(client, query({ search: "sarja" }))).items;
     expect(list[0]?.coverKey).toBe("a");
   });
 

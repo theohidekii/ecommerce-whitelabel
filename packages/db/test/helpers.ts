@@ -52,38 +52,38 @@ export async function one<T = Record<string, unknown>>(
 let sequence = 0;
 
 /** Rolo novo com a metragem pedida, para os testes não dependerem uns dos outros. */
-export async function createRoll(db: pg.Pool, lengthCm: number) {
+export async function createRoll(db: pg.Pool, quantity: number) {
   const { id } = await one<{ id: string }>(
     db,
-    `INSERT INTO stock_units (variant_id, code, dye_lot)
+    `INSERT INTO stock_units (variant_id, code, lot_code)
      SELECT id, $1, 'T1' FROM product_variants WHERE sku = 'TRI-AZUL' RETURNING id`,
     [`TEST-${++sequence}`],
   );
   await db.query(
-    `INSERT INTO stock_ledger (stock_unit_id, entry_type, length_cm) VALUES ($1, 'receipt', $2)`,
-    [id, lengthCm],
+    `INSERT INTO stock_ledger (stock_unit_id, entry_type, quantity) VALUES ($1, 'receipt', $2)`,
+    [id, quantity],
   );
   return id;
 }
 
 /** Pedido de convidado com um item; devolve o id do item. */
-export async function createOrderItem(db: pg.Pool, lengthCm = 100) {
+export async function createOrderItem(db: pg.Pool, quantity = 100) {
   const { id } = await one<{ id: string }>(
     db,
     `WITH o AS (INSERT INTO orders (guest_token) VALUES (gen_random_uuid()) RETURNING id)
-     INSERT INTO order_items (order_id, product_id, variant_id, length_cm, price_per_meter_cents, snapshot)
+     INSERT INTO order_items (order_id, product_id, variant_id, quantity, unit_price_cents, snapshot)
      SELECT o.id, v.product_id, v.id, $1, 2490, '{}'::jsonb
      FROM o, product_variants v WHERE v.sku = 'TRI-AZUL'
      RETURNING id`,
-    [lengthCm],
+    [quantity],
   );
   return id;
 }
 
 export const reserveSql = `
-  INSERT INTO reservations (stock_unit_id, order_item_id, length_cm, expires_at)
+  INSERT INTO reservations (stock_unit_id, order_item_id, quantity, expires_at)
   VALUES ($1, $2, $3, now() + interval '30 minutes') RETURNING id`;
 
 export const saleSql = `
-  INSERT INTO stock_ledger (stock_unit_id, entry_type, length_cm, reservation_id)
+  INSERT INTO stock_ledger (stock_unit_id, entry_type, quantity, reservation_id)
   VALUES ($1, 'sale', $2, $3)`;

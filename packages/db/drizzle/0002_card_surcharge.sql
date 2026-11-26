@@ -1,5 +1,0 @@
-ALTER TABLE "orders" DROP CONSTRAINT "orders_amounts_positive";--> statement-breakpoint
-ALTER TABLE "orders" DROP CONSTRAINT "orders_total_consistent";--> statement-breakpoint
-ALTER TABLE "orders" ADD COLUMN "card_surcharge_cents" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "orders" ADD CONSTRAINT "orders_amounts_positive" CHECK ("orders"."subtotal_cents" >= 0 AND "orders"."coupon_discount_cents" >= 0 AND "orders"."pix_discount_cents" >= 0 AND "orders"."card_surcharge_cents" >= 0 AND "orders"."shipping_cents" >= 0);--> statement-breakpoint
-ALTER TABLE "orders" ADD CONSTRAINT "orders_total_consistent" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" - "orders"."coupon_discount_cents" - "orders"."pix_discount_cents" + "orders"."card_surcharge_cents" + "orders"."shipping_cents");

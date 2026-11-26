@@ -4,8 +4,8 @@ Modelo de loja virtual para reaproveitar entre clientes. O código é o mesmo pa
 cliente tem **um banco** e **um deploy** próprios. Nome, cores, textos, contato e regras de preço e
 corte ficam no banco, nunca no código.
 
-> **Este modelo vende por metro** (tecidos, fitas, cabos e similares): o preço é por metro e o
-> estoque é controlado em centímetros, por rolo ou peça. Venda por unidade não está implementada.
+> **A unidade de venda é escolhida por cliente**: unidade, metro, quilo ou outra. Escolha antes de
+> cadastrar produtos: veja [Unidade de venda](#unidade-de-venda).
 
 > **Ainda não dá para vender com esta versão.** Ela mostra o catálogo; carrinho, pagamento e painel
 > ainda não existem.
@@ -18,12 +18,14 @@ corte ficam no banco, nunca no código.
 4. [Banco de dados](#banco-de-dados)
 5. [Variáveis de ambiente](#variáveis-de-ambiente)
 6. [Configurar a loja](#configurar-a-loja)
-7. [Cadastrar produtos e estoque](#cadastrar-produtos-e-estoque)
-8. [Fotos](#fotos)
-9. [Publicar](#publicar)
-10. [Novo cliente: passo a passo](#novo-cliente-passo-a-passo)
-11. [Desenvolvimento](#desenvolvimento)
-12. [Problemas comuns](#problemas-comuns)
+7. [Unidade de venda](#unidade-de-venda)
+8. [Cadastrar produtos](#cadastrar-produtos)
+9. [Estoque](#estoque)
+10. [Fotos](#fotos)
+11. [Publicar](#publicar)
+12. [Novo cliente: passo a passo](#novo-cliente-passo-a-passo)
+13. [Desenvolvimento](#desenvolvimento)
+14. [Problemas comuns](#problemas-comuns)
 
 ## O que já funciona
 
@@ -33,7 +35,8 @@ corte ficam no banco, nunca no código.
 | Configuração e tema por cliente | Pronto |
 | Vitrine: início, listagem com filtros e busca, página do produto | Pronto |
 | Envio de fotos para o Cloudflare R2 | Pronto, ainda não testado em um bucket real |
-| Entrada e baixa de estoque pelo sistema | Falta (o banco já aplica as regras) |
+| Estoque pelo terminal: entrada, perda, ajuste e bloqueio de lotes | Pronto |
+| Reserva, baixa e devolução de estoque por pedido | Pronto no código; o checkout ainda não existe para acionar |
 | Carrinho, cupons, frete, checkout e pagamento | Falta |
 | Pedidos, e-mails, automações | Falta |
 | Login e painel administrativo | Falta |
@@ -134,14 +137,14 @@ Sem `psql`: abra o editor SQL do seu provedor, cole o conteúdo inteiro do arqui
 | [database/setup.sql](database/setup.sql) | **O que usar em um cliente novo** |
 | [packages/db/schema.sql](packages/db/schema.sql) | Só a estrutura, sem configuração |
 | [packages/db/initial-settings.sql](packages/db/initial-settings.sql) | Origem da configuração inicial |
-| [packages/db/seed.sql](packages/db/seed.sql) | Dados de **teste** (tecidos de exemplo). Roda sobre `schema.sql`, não sobre `setup.sql`. Nunca em produção |
+| [packages/db/seed.sql](packages/db/seed.sql) | Dados de **teste** (uma loja que vende por metro). Roda sobre `schema.sql`, não sobre `setup.sql`. Nunca em produção |
 
 `setup.sql` e `schema.sql` são gerados: veja [Alterar o banco](#alterar-o-banco).
 
 ### O que o banco garante
 
 - O histórico de estoque e a auditoria só aceitam inclusão.
-- O saldo de um rolo nunca fica negativo, nem com duas compras ao mesmo tempo.
+- O saldo de um lote nunca fica negativo, nem com duas compras ao mesmo tempo.
 - Uma reserva não passa do disponível, e a venda não consome a reserva de outro pedido.
 - O total do pedido precisa bater com subtotal, descontos, acréscimo e frete.
 
@@ -173,7 +176,7 @@ Tudo fica na tabela `store_settings`. O site reflete uma mudança em até 1 minu
 | `theme.colors` | Cores em hexadecimal: `primary`, `primaryForeground`, `background`, `foreground`, `muted`, `mutedForeground`, `border` | Tema neutro |
 | `pricing.pix_discount_bps` | Desconto no PIX (100 = 1%) | 0 |
 | `pricing.card_surcharge_bps` | Acréscimo no cartão (100 = 1%) | 0 |
-| `cut.min_cm`, `cut.step_cm` | Corte mínimo e passo | 1 |
+| `stock.unit` | [Unidade de venda](#unidade-de-venda) dos produtos novos | Por unidade |
 | `checkout.reservation_ttl_minutes` | Validade da reserva de estoque | 30 |
 
 As taxas de PIX e cartão já são lidas, mas só passam a ser **calculadas** quando o carrinho existir.
@@ -193,20 +196,45 @@ Só as chaves presentes no arquivo mudam. Qualquer erro cancela tudo.
 ```sql
 INSERT INTO store_settings (key, value) VALUES
   ('store.name', '"Nome do Cliente"'),
-  ('cut.min_cm', '50'),
-  ('cut.step_cm', '10')
+  ('stock.unit', '{"symbol":"m","scale":100,"min":50,"step":10,"singleLot":true}')
 ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 ```
 
 Os valores são JSON: texto vai entre aspas duplas (`'"texto"'`), número sem elas. Cor ou logo
-inválidos são ignorados, com aviso no log. Regra de preço, corte ou reserva inválida gera erro na
+inválidos são ignorados, com aviso no log. Regra de preço, unidade ou reserva inválida gera erro na
 loja, para ela nunca usar um número que ninguém escolheu.
 
-## Cadastrar produtos e estoque
+## Unidade de venda
+
+O preço é cobrado por **unidade de venda** e o estoque é contado em **inteiros** de uma medida que
+pode ser menor. A chave `stock.unit` define o padrão da loja:
+
+| Campo | O que é |
+|---|---|
+| `symbol` | Como aparece na loja: `un`, `m`, `kg`... |
+| `scale` | Quantas unidades de estoque formam uma unidade de venda |
+| `min` | Quantidade mínima por item, **em unidades de estoque** |
+| `step` | De quanto em quanto aumentar, a partir do mínimo |
+| `singleLot` | `true`: a quantidade de um item sai de um único lote (ex.: corte de um rolo) |
+
+| Tipo de loja | Valor de `stock.unit` | Estoque contado em |
+|---|---|---|
+| Por unidade | `{"symbol":"un","scale":1,"min":1,"step":1,"singleLot":false}` | unidades |
+| Por metro, mínimo 0,5 m, passos de 10 cm | `{"symbol":"m","scale":100,"min":50,"step":10,"singleLot":true}` | centímetros |
+| Por quilo, mínimo 100 g | `{"symbol":"kg","scale":1000,"min":100,"step":100,"singleLot":false}` | gramas |
+
+Cada produto **copia** esse padrão quando é criado, nas colunas `unit_symbol`, `unit_scale`,
+`min_quantity`, `quantity_step` e `single_lot`. Por isso:
+
+- Para um produto diferente do padrão, informe essas colunas na inclusão. Em outra escala, mínimo e
+  passo valem 1 se não forem informados.
+- Mudar `stock.unit` depois **não** altera produtos já cadastrados; atualize-os se precisar.
+- A **escala** de um produto não muda depois que ele tem estoque ou pedidos.
+
+## Cadastrar produtos
 
 Ainda não há painel. Produtos entram por SQL. Todo produto precisa de **categoria** e de ao menos
-**uma variante**; o estoque é registrado por rolo. Preços em **centavos**, medidas em
-**centímetros**.
+**uma variante**. Preços em **centavos**.
 
 Exemplo completo (troque os valores):
 
@@ -217,36 +245,66 @@ BEGIN;
 INSERT INTO categories (name, slug) VALUES ('Categoria Exemplo', 'categoria-exemplo');
 
 INSERT INTO products (
-  category_id, name, slug, price_per_meter_cents, bolt_width_cm,
-  weight_grams_per_meter, package_length_cm, package_width_cm, package_height_mm_per_meter
+  category_id, name, slug, price_cents, specs,
+  weight_grams_per_unit, package_length_cm, package_width_cm, package_height_mm_per_unit
 )
 SELECT id, 'Produto Exemplo', 'produto-exemplo',
-       2490,   -- R$ 24,90 por metro
-       150,    -- largura do rolo, em cm
-       200,    -- peso por metro, em gramas (frete)
-       35,     -- comprimento do pacote, em cm
-       25,     -- largura do pacote, em cm
-       8       -- altura que cada metro soma ao pacote, em mm
+       2490,                       -- R$ 24,90 por unidade de venda
+       '{"Material": "Exemplo"}',  -- ficha técnica livre
+       200,                        -- peso de uma unidade de venda, em gramas (frete)
+       35,                         -- comprimento do pacote, em cm
+       25,                         -- largura do pacote, em cm
+       8                           -- altura que cada unidade soma ao pacote, em mm
 FROM categories WHERE slug = 'categoria-exemplo';
 
--- Variante padrão. Com cores, crie uma variante por cor (veja packages/db/seed.sql).
+-- Variante padrão. Com cores ou tamanhos, crie uma variante por combinação
+-- (veja packages/db/seed.sql).
 INSERT INTO product_variants (product_id, sku)
 SELECT id, 'EXEMPLO-1' FROM products WHERE slug = 'produto-exemplo';
-
--- Um rolo de 30 m. O saldo é a soma dos lançamentos.
-WITH roll AS (
-  INSERT INTO stock_units (variant_id, code, dye_lot)
-  SELECT id, 'ROLO-0001', 'LOTE-1' FROM product_variants WHERE sku = 'EXEMPLO-1'
-  RETURNING id
-)
-INSERT INTO stock_ledger (stock_unit_id, entry_type, length_cm, reason)
-SELECT id, 'receipt', 3000, 'Entrada inicial' FROM roll;
 
 COMMIT;
 ```
 
-`slug` usa letras minúsculas, números e hífen. Lançamentos de estoque não podem ser editados:
-corrija com um novo lançamento (`adjustment` ou `loss`).
+`slug` usa letras minúsculas, números e hífen.
+
+## Estoque
+
+O estoque fica em **lotes** (uma remessa, caixa ou rolo). O saldo é a soma do histórico, que nunca
+é editado: erros se corrigem com um novo lançamento. No terminal, as quantidades são digitadas na
+unidade de venda:
+
+```powershell
+pnpm stock entrada EXEMPLO-1 30 --codigo LOTE-0001
+```
+
+```powershell
+pnpm stock listar
+```
+
+| Comando | Para quê |
+|---|---|
+| `pnpm stock entrada SKU QTD [--codigo C] [--lote L] [--local P] [--motivo M]` | Entrada de um lote novo |
+| `pnpm stock listar [SKU]` | Saldo, reservado e disponível por lote |
+| `pnpm stock perda CODIGO QTD --motivo "..."` | Avaria ou extravio |
+| `pnpm stock ajuste CODIGO +QTD --motivo "..."` | Correção de contagem; para diminuir, `-QTD` |
+| `pnpm stock bloquear CODIGO` e `pnpm stock liberar CODIGO` | Tira ou devolve um lote à venda |
+| `pnpm stock expirar` | Encerra reservas vencidas (o servidor já faz isso a cada minuto) |
+
+### No checkout (para quem programa)
+
+`packages/db/src/stock.ts` tem o ciclo de estoque de um pedido, ainda sem tela que o acione:
+
+| Momento | Função |
+|---|---|
+| Entrou no checkout | `reserveOrderStock` (tudo ou nada; chamar de novo renova) |
+| Desistiu | `releaseOrderReservations` |
+| Pagamento confirmado | `confirmOrderSale` (repetir não baixa de novo) |
+| Devolução depois de pago | `returnOrderStock` |
+| Cancelamento em qualquer momento | `cancelOrderStock` |
+
+Com `singleLot`, é usado o menor lote que comporta o item, para sobrar menos retalho. Sem ele, o
+mais antigo primeiro. Se o pagamento chegar depois de a reserva vencer, o sistema tenta reservar de
+novo; sem estoque, devolve o erro `insufficient` e o pedido precisa de atendimento.
 
 ## Fotos
 
@@ -285,7 +343,7 @@ No servidor (Coolify ou outro), defina as variáveis de ambiente do cliente. A p
 2. Copiar `database/setup.sql`, editar a configuração inicial e rodar no banco.
 3. Preparar as variáveis de ambiente a partir do `.env.example`.
 4. Ajustar a loja: `pnpm store:configure loja-do-cliente.json`.
-5. Cadastrar categorias, produtos, variantes e rolos.
+5. Conferir a `stock.unit`, cadastrar categorias, produtos e variantes e dar entrada no estoque.
 6. Enviar as fotos.
 7. Publicar, apontar o domínio e conferir início, listagem e produto no celular.
 
@@ -295,7 +353,7 @@ editada do SQL ficam fora dele.
 ## Desenvolvimento
 
 ```
-apps/loja             Next.js: vitrine e comandos (store:configure, product:images)
+apps/loja             Next.js: vitrine e comandos (store:configure, stock, product:images)
 packages/core         Regras de negócio, sem banco nem rede
 packages/db           Schema Drizzle, consultas, arquivos SQL e testes do banco
 packages/integracoes  Serviços externos (hoje só R2)
@@ -306,7 +364,7 @@ docs/                 Inventário do banco, catálogo e exemplo de configuraçã
 Stack: TypeScript estrito, Next.js, Tailwind, Drizzle, PostgreSQL, Zod, Vitest e pg-boss (a fila já
 é criada no banco, ainda sem uso).
 
-Convenções: dinheiro em centavos inteiros, medidas em centímetros inteiros, preço sempre calculado
+Convenções: dinheiro em centavos inteiros, quantidades inteiras na unidade de estoque, preço sempre calculado
 no servidor, nenhum texto de cliente no código.
 
 ### Testes
@@ -356,7 +414,8 @@ As regras de negócio vêm de um projeto anterior, usado só como referência de
 |---|---|
 | `Defina DATABASE_URL` | Falta o `.env` na raiz ou a variável no servidor. |
 | `type "user_role" already exists` ao rodar o SQL | O banco não está vazio. Use um novo. |
-| Erro citando `pricing.` ou `cut.` | Valor inválido em `store_settings`. A mensagem diz a chave. |
+| Erro citando `pricing.` ou `stock.unit` | Valor inválido em `store_settings`. A mensagem diz a chave. |
 | Fotos aparecem como "Sem foto" | Falta `R2_PUBLIC_URL`, ou o produto não tem fotos. |
 | Produto não aparece | Precisa de categoria ativa, produto ativo e ao menos uma variante ativa. |
-| Produto "Indisponível" | Nenhum rolo tem uma peça do tamanho do corte mínimo. |
+| Produto "Indisponível" | Sem estoque para a quantidade mínima (com `singleLot`, em um único lote). |
+| `products_unit_scale_locked` | A escala não muda em produto com estoque ou pedidos. Crie outro produto. |

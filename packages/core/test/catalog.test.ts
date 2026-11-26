@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  cutRules,
   detectImageType,
-  formatLength,
   formatMoney,
   inheritSpecs,
   inheritText,
@@ -13,8 +11,8 @@ import {
 
 describe("herança entre variante e produto", () => {
   it("usa o preço da variante, ou o do produto quando ela não tem", () => {
-    expect(variantPriceCents({ pricePerMeterCents: 1500 }, { pricePerMeterCents: 2000 })).toBe(1500);
-    expect(variantPriceCents({ pricePerMeterCents: null }, { pricePerMeterCents: 2000 })).toBe(2000);
+    expect(variantPriceCents({ priceCents: 1500 }, { priceCents: 2000 })).toBe(1500);
+    expect(variantPriceCents({ priceCents: null }, { priceCents: 2000 })).toBe(2000);
   });
 
   it("trata descrição em branco como ausente", () => {
@@ -31,28 +29,10 @@ describe("herança entre variante e produto", () => {
   });
 });
 
-describe("regra de corte", () => {
-  const store = { minCm: 50, stepCm: 10 };
-
-  it("usa a da loja quando o produto não define", () => {
-    expect(cutRules({ minCutCm: null, cutStepCm: null }, store)).toEqual(store);
-  });
-
-  it("deixa o produto substituir cada valor", () => {
-    expect(cutRules({ minCutCm: 100, cutStepCm: null }, store)).toEqual({ minCm: 100, stepCm: 10 });
-  });
-});
-
 describe("formatação", () => {
   it("formata centavos em reais", () => {
     expect(formatMoney(249000).replace(/\s/g, " ")).toBe("R$ 2.490,00");
     expect(formatMoney(5).replace(/\s/g, " ")).toBe("R$ 0,05");
-  });
-
-  it("mostra centímetros abaixo de um metro e metros acima", () => {
-    expect(formatLength(50)).toBe("50 cm");
-    expect(formatLength(100)).toBe("1 m");
-    expect(formatLength(4350)).toBe("43,5 m");
   });
 });
 

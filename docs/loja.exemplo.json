@@ -16,7 +16,6 @@
   },
   "pricing.pix_discount_bps": 0,
   "pricing.card_surcharge_bps": 0,
-  "cut.min_cm": 50,
-  "cut.step_cm": 10,
+  "stock.unit": { "symbol": "un", "scale": 1, "min": 1, "step": 1, "singleLot": false },
   "checkout.reservation_ttl_minutes": 30
 }

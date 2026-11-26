@@ -11,7 +11,7 @@ describe("parseStoreConfig", () => {
     expect(config.logoUrl).toBeNull();
     expect(config.contact).toEqual({ email: null, phone: null, whatsapp: null, address: null });
     expect(config.pricing).toEqual({ pixDiscountBps: 0, cardSurchargeBps: 0 });
-    expect(config.cut).toEqual({ minCm: 1, stepCm: 1 });
+    expect(config.stockUnit).toEqual({ symbol: "un", scale: 1, min: 1, step: 1, singleLot: false });
     expect(config.reservationTtlMinutes).toBe(30);
     expect(config.warnings).toEqual([]);
   });
@@ -25,8 +25,7 @@ describe("parseStoreConfig", () => {
         "theme.colors": { primary: "#112233" },
         "pricing.pix_discount_bps": 500,
         "pricing.card_surcharge_bps": 300,
-        "cut.min_cm": 50,
-        "cut.step_cm": 10,
+        "stock.unit": { symbol: "m", scale: 100, min: 50 },
       }),
     );
     expect(config.name).toBe("Ateliê Teste");
@@ -35,7 +34,7 @@ describe("parseStoreConfig", () => {
     expect(config.theme.primary).toBe("#112233");
     expect(config.theme.background).toBe(parseStoreConfig([]).theme.background);
     expect(config.pricing).toEqual({ pixDiscountBps: 500, cardSurchargeBps: 300 });
-    expect(config.cut).toEqual({ minCm: 50, stepCm: 10 });
+    expect(config.stockUnit).toEqual({ symbol: "m", scale: 100, min: 50, step: 1, singleLot: false });
   });
 
   it("usa o .env quando o banco não define nome e domínio", () => {
@@ -65,8 +64,9 @@ describe("parseStoreConfig", () => {
     ["pricing.pix_discount_bps", "5%"],
     ["pricing.pix_discount_bps", 10001],
     ["pricing.card_surcharge_bps", -1],
-    ["cut.min_cm", 0],
-    ["cut.step_cm", 2.5],
+    ["stock.unit", { symbol: "m" }],
+    ["stock.unit", { symbol: "m", scale: 0 }],
+    ["stock.unit", { symbol: "m", scale: 100, minimum: 50 }],
     ["checkout.reservation_ttl_minutes", 0],
   ])("falha em regra de negócio inválida: %s = %s", (key, value) => {
     expect(() => parseStoreConfig(rows({ [key]: value }))).toThrow(key);
@@ -75,9 +75,9 @@ describe("parseStoreConfig", () => {
 
 describe("validateStoreSettings", () => {
   it("aceita chaves conhecidas válidas", () => {
-    expect(validateStoreSettings({ "store.name": "X", "cut.min_cm": 50 })).toEqual([
+    expect(validateStoreSettings({ "store.name": "X", "checkout.reservation_ttl_minutes": 50 })).toEqual([
       { key: "store.name", value: "X" },
-      { key: "cut.min_cm", value: 50 },
+      { key: "checkout.reservation_ttl_minutes", value: 50 },
     ]);
   });
 

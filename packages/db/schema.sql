@@ -141,7 +141,7 @@ CREATE TABLE "product_variants" (
 	"product_id" bigint NOT NULL,
 	"sku" text NOT NULL,
 	"option_values" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"price_per_meter_cents" integer,
+	"price_cents" integer,
 	"description" text,
 	"specs" jsonb,
 	"active" boolean DEFAULT true NOT NULL,
@@ -150,7 +150,7 @@ CREATE TABLE "product_variants" (
 	CONSTRAINT "product_variants_sku_unique" UNIQUE("sku"),
 	CONSTRAINT "product_variants_id_product_unique" UNIQUE("id","product_id"),
 	CONSTRAINT "product_variants_product_options_unique" UNIQUE("product_id","option_values"),
-	CONSTRAINT "product_variants_price_positive" CHECK ("product_variants"."price_per_meter_cents" > 0)
+	CONSTRAINT "product_variants_price_positive" CHECK ("product_variants"."price_cents" > 0)
 );
 
 CREATE TABLE "products" (
@@ -163,30 +163,28 @@ CREATE TABLE "products" (
 	"description" text DEFAULT '' NOT NULL,
 	"specs" jsonb,
 	"tags" text[] DEFAULT '{}'::text[] NOT NULL,
-	"price_per_meter_cents" integer NOT NULL,
-	"compare_at_price_per_meter_cents" integer,
+	"price_cents" integer NOT NULL,
+	"compare_at_price_cents" integer,
 	"pix_discount_bps" integer,
-	"composition" text,
-	"grammage_gsm" integer,
-	"bolt_width_cm" integer NOT NULL,
-	"min_cut_cm" integer,
-	"cut_step_cm" integer,
-	"weight_grams_per_meter" integer NOT NULL,
+	"unit_symbol" text NOT NULL,
+	"unit_scale" integer NOT NULL,
+	"min_quantity" integer NOT NULL,
+	"quantity_step" integer NOT NULL,
+	"single_lot" boolean NOT NULL,
+	"weight_grams_per_unit" integer NOT NULL,
 	"package_length_cm" integer NOT NULL,
 	"package_width_cm" integer NOT NULL,
-	"package_height_mm_per_meter" integer NOT NULL,
+	"package_height_mm_per_unit" integer NOT NULL,
 	"featured" boolean DEFAULT false NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "products_slug_unique" UNIQUE("slug"),
-	CONSTRAINT "products_price_positive" CHECK ("products"."price_per_meter_cents" > 0),
-	CONSTRAINT "products_compare_at_above_price" CHECK ("products"."compare_at_price_per_meter_cents" > "products"."price_per_meter_cents"),
+	CONSTRAINT "products_price_positive" CHECK ("products"."price_cents" > 0),
+	CONSTRAINT "products_compare_at_above_price" CHECK ("products"."compare_at_price_cents" > "products"."price_cents"),
 	CONSTRAINT "products_pix_discount_range" CHECK ("products"."pix_discount_bps" BETWEEN 0 AND 10000),
-	CONSTRAINT "products_grammage_positive" CHECK ("products"."grammage_gsm" > 0),
-	CONSTRAINT "products_bolt_width_positive" CHECK ("products"."bolt_width_cm" > 0),
-	CONSTRAINT "products_cut_rules_positive" CHECK ("products"."min_cut_cm" > 0 AND "products"."cut_step_cm" > 0),
-	CONSTRAINT "products_shipping_positive" CHECK ("products"."weight_grams_per_meter" > 0 AND "products"."package_length_cm" > 0 AND "products"."package_width_cm" > 0 AND "products"."package_height_mm_per_meter" > 0)
+	CONSTRAINT "products_unit_positive" CHECK ("products"."unit_scale" > 0 AND "products"."min_quantity" > 0 AND "products"."quantity_step" > 0),
+	CONSTRAINT "products_shipping_positive" CHECK ("products"."weight_grams_per_unit" > 0 AND "products"."package_length_cm" > 0 AND "products"."package_width_cm" > 0 AND "products"."package_height_mm_per_unit" > 0)
 );
 
 CREATE TABLE "coupons" (
@@ -226,15 +224,17 @@ CREATE TABLE "order_items" (
 	"order_id" bigint NOT NULL,
 	"product_id" bigint NOT NULL,
 	"variant_id" bigint NOT NULL,
-	"length_cm" integer NOT NULL,
-	"price_per_meter_cents" integer NOT NULL,
-	"total_cents" integer GENERATED ALWAYS AS ((("price_per_meter_cents"::bigint * "length_cm" + 50) / 100)::integer) STORED NOT NULL,
+	"quantity" integer NOT NULL,
+	"unit_price_cents" integer NOT NULL,
+	"unit_scale" integer NOT NULL,
+	"total_cents" integer GENERATED ALWAYS AS ((("unit_price_cents"::bigint * "quantity" + "unit_scale" / 2) / "unit_scale")::integer) STORED NOT NULL,
 	"snapshot" jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "order_items_order_variant_unique" UNIQUE("order_id","variant_id"),
-	CONSTRAINT "order_items_length_positive" CHECK ("order_items"."length_cm" > 0),
-	CONSTRAINT "order_items_price_positive" CHECK ("order_items"."price_per_meter_cents" > 0)
+	CONSTRAINT "order_items_quantity_positive" CHECK ("order_items"."quantity" > 0),
+	CONSTRAINT "order_items_scale_positive" CHECK ("order_items"."unit_scale" > 0),
+	CONSTRAINT "order_items_price_positive" CHECK ("order_items"."unit_price_cents" > 0)
 );
 
 CREATE TABLE "orders" (
@@ -252,6 +252,7 @@ CREATE TABLE "orders" (
 	"subtotal_cents" integer DEFAULT 0 NOT NULL,
 	"coupon_discount_cents" integer DEFAULT 0 NOT NULL,
 	"pix_discount_cents" integer DEFAULT 0 NOT NULL,
+	"card_surcharge_cents" integer DEFAULT 0 NOT NULL,
 	"shipping_cents" integer DEFAULT 0 NOT NULL,
 	"total_cents" integer DEFAULT 0 NOT NULL,
 	"coupon_id" bigint,
@@ -267,9 +268,9 @@ CREATE TABLE "orders" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "orders_guestToken_unique" UNIQUE("guest_token"),
 	CONSTRAINT "orders_has_owner" CHECK ("orders"."user_id" IS NOT NULL OR "orders"."guest_token" IS NOT NULL),
-	CONSTRAINT "orders_amounts_positive" CHECK ("orders"."subtotal_cents" >= 0 AND "orders"."coupon_discount_cents" >= 0 AND "orders"."pix_discount_cents" >= 0 AND "orders"."shipping_cents" >= 0),
+	CONSTRAINT "orders_amounts_positive" CHECK ("orders"."subtotal_cents" >= 0 AND "orders"."coupon_discount_cents" >= 0 AND "orders"."pix_discount_cents" >= 0 AND "orders"."card_surcharge_cents" >= 0 AND "orders"."shipping_cents" >= 0),
 	CONSTRAINT "orders_discount_within_subtotal" CHECK ("orders"."coupon_discount_cents" + "orders"."pix_discount_cents" <= "orders"."subtotal_cents"),
-	CONSTRAINT "orders_total_consistent" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" - "orders"."coupon_discount_cents" - "orders"."pix_discount_cents" + "orders"."shipping_cents")
+	CONSTRAINT "orders_total_consistent" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" - "orders"."coupon_discount_cents" - "orders"."pix_discount_cents" + "orders"."card_surcharge_cents" + "orders"."shipping_cents")
 );
 
 CREATE TABLE "payments" (
@@ -298,36 +299,36 @@ CREATE TABLE "reservations" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "reservations_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"stock_unit_id" bigint NOT NULL,
 	"order_item_id" bigint NOT NULL,
-	"length_cm" integer NOT NULL,
+	"quantity" integer NOT NULL,
 	"status" "reservation_status" DEFAULT 'active' NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"closed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "reservations_length_positive" CHECK ("reservations"."length_cm" > 0)
+	CONSTRAINT "reservations_quantity_positive" CHECK ("reservations"."quantity" > 0)
 );
 
 CREATE TABLE "stock_ledger" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "stock_ledger_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"stock_unit_id" bigint NOT NULL,
 	"entry_type" "stock_entry_type" NOT NULL,
-	"length_cm" integer NOT NULL,
+	"quantity" integer NOT NULL,
 	"order_item_id" bigint,
 	"reservation_id" bigint,
 	"reason" text,
 	"created_by" bigint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "stock_ledger_sign_matches_type" CHECK (("stock_ledger"."entry_type" IN ('receipt', 'return') AND "stock_ledger"."length_cm" > 0)
-        OR ("stock_ledger"."entry_type" IN ('sale', 'loss') AND "stock_ledger"."length_cm" < 0)
-        OR ("stock_ledger"."entry_type" = 'adjustment' AND "stock_ledger"."length_cm" <> 0))
+	CONSTRAINT "stock_ledger_sign_matches_type" CHECK (("stock_ledger"."entry_type" IN ('receipt', 'return') AND "stock_ledger"."quantity" > 0)
+        OR ("stock_ledger"."entry_type" IN ('sale', 'loss') AND "stock_ledger"."quantity" < 0)
+        OR ("stock_ledger"."entry_type" = 'adjustment' AND "stock_ledger"."quantity" <> 0))
 );
 
 CREATE TABLE "stock_units" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "stock_units_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"variant_id" bigint NOT NULL,
 	"code" text NOT NULL,
-	"dye_lot" text NOT NULL,
+	"lot_code" text,
 	"location" text,
 	"notes" text,
 	"sellable" boolean DEFAULT true NOT NULL,
@@ -449,7 +450,7 @@ CREATE UNIQUE INDEX "reservations_one_active_per_item_unit" ON "reservations" US
 CREATE INDEX "stock_ledger_unit_idx" ON "stock_ledger" USING btree ("stock_unit_id");
 CREATE INDEX "stock_ledger_order_item_id_idx" ON "stock_ledger" USING btree ("order_item_id");
 CREATE UNIQUE INDEX "stock_ledger_reservation_entry_unique" ON "stock_ledger" USING btree ("reservation_id","entry_type") WHERE "stock_ledger"."reservation_id" IS NOT NULL;
-CREATE INDEX "stock_units_variant_dye_lot_idx" ON "stock_units" USING btree ("variant_id","dye_lot");
+CREATE INDEX "stock_units_variant_lot_code_idx" ON "stock_units" USING btree ("variant_id","lot_code");
 CREATE INDEX "audit_log_entity_idx" ON "audit_log" USING btree ("entity_type","entity_id");
 CREATE INDEX "audit_log_created_at_idx" ON "audit_log" USING btree ("created_at");
 CREATE INDEX "webhook_events_status_idx" ON "webhook_events" USING btree ("status","created_at");
@@ -498,9 +499,9 @@ CREATE TRIGGER audit_log_append_only BEFORE UPDATE OR DELETE ON audit_log
 CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_log
   FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 
--- Trava o rolo com uma escrita real: serializa compras simultâneas em READ COMMITTED
+-- Trava o lote com uma escrita real: serializa compras simultâneas em READ COMMITTED
 -- e gera erro de serialização (em vez de venda dupla) em níveis mais altos.
--- Quem reservar vários rolos na mesma transação deve fazê-lo em ordem de id.
+-- Quem reservar vários lotes na mesma transação deve fazê-lo em ordem de id.
 CREATE FUNCTION lock_stock_unit(p_unit bigint) RETURNS stock_units LANGUAGE plpgsql AS $$
 DECLARE
   unit stock_units;
@@ -509,12 +510,12 @@ BEGIN
   RETURN unit;
 END $$;
 
-CREATE FUNCTION stock_unit_balance_cm(p_unit bigint) RETURNS bigint LANGUAGE sql VOLATILE AS $$
-  SELECT coalesce(sum(length_cm), 0)::bigint FROM stock_ledger WHERE stock_unit_id = p_unit;
+CREATE FUNCTION stock_unit_balance(p_unit bigint) RETURNS bigint LANGUAGE sql VOLATILE AS $$
+  SELECT coalesce(sum(quantity), 0)::bigint FROM stock_ledger WHERE stock_unit_id = p_unit;
 $$;
 
-CREATE FUNCTION stock_unit_reserved_cm(p_unit bigint, p_ignore_reservation bigint) RETURNS bigint LANGUAGE sql VOLATILE AS $$
-  SELECT coalesce(sum(length_cm), 0)::bigint FROM reservations
+CREATE FUNCTION stock_unit_reserved(p_unit bigint, p_ignore_reservation bigint) RETURNS bigint LANGUAGE sql VOLATILE AS $$
+  SELECT coalesce(sum(quantity), 0)::bigint FROM reservations
   WHERE stock_unit_id = p_unit
     AND status = 'active'
     AND expires_at > clock_timestamp()
@@ -531,22 +532,22 @@ BEGIN
     SELECT 1 FROM reservations
     WHERE id = NEW.reservation_id AND stock_unit_id = NEW.stock_unit_id
   ) THEN
-    RAISE EXCEPTION 'A reserva % não pertence ao rolo %', NEW.reservation_id, NEW.stock_unit_id
+    RAISE EXCEPTION 'A reserva % não pertence ao lote %', NEW.reservation_id, NEW.stock_unit_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_ledger_reservation_unit';
   END IF;
 
-  new_balance := stock_unit_balance_cm(NEW.stock_unit_id) + NEW.length_cm;
+  new_balance := stock_unit_balance(NEW.stock_unit_id) + NEW.quantity;
 
   IF new_balance < 0 THEN
-    RAISE EXCEPTION 'Estoque insuficiente no rolo %', NEW.stock_unit_id
+    RAISE EXCEPTION 'Estoque insuficiente no lote %', NEW.stock_unit_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_insufficient';
   END IF;
 
   -- Uma venda não pode consumir o que está reservado para outro pedido.
   -- Perdas e ajustes refletem o físico e por isso podem.
   IF NEW.entry_type = 'sale'
-     AND new_balance < stock_unit_reserved_cm(NEW.stock_unit_id, NEW.reservation_id) THEN
-    RAISE EXCEPTION 'O rolo % está reservado para outro pedido', NEW.stock_unit_id
+     AND new_balance < stock_unit_reserved(NEW.stock_unit_id, NEW.reservation_id) THEN
+    RAISE EXCEPTION 'O lote % está reservado para outro pedido', NEW.stock_unit_id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_insufficient';
   END IF;
 
@@ -582,16 +583,16 @@ BEGIN
   unit := lock_stock_unit(NEW.stock_unit_id);
 
   IF unit.id IS NOT NULL AND NOT unit.sellable THEN
-    RAISE EXCEPTION 'O rolo % está bloqueado para venda', unit.id
+    RAISE EXCEPTION 'O lote % está bloqueado para venda', unit.id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_unit_blocked';
   END IF;
 
-  available := stock_unit_balance_cm(NEW.stock_unit_id)
-             - stock_unit_reserved_cm(NEW.stock_unit_id, NEW.id);
+  available := stock_unit_balance(NEW.stock_unit_id)
+             - stock_unit_reserved(NEW.stock_unit_id, NEW.id);
 
-  IF NEW.length_cm > available THEN
-    RAISE EXCEPTION 'Estoque insuficiente no rolo %: % cm disponíveis, % cm pedidos',
-      NEW.stock_unit_id, available, NEW.length_cm
+  IF NEW.quantity > available THEN
+    RAISE EXCEPTION 'Estoque insuficiente no lote %: % disponíveis, % pedidos',
+      NEW.stock_unit_id, available, NEW.quantity
       USING ERRCODE = 'check_violation', CONSTRAINT = 'stock_insufficient';
   END IF;
 
@@ -617,38 +618,82 @@ SELECT
   u.id AS stock_unit_id,
   u.variant_id,
   u.code,
-  u.dye_lot,
+  u.lot_code,
   u.sellable,
-  b.balance_cm,
-  r.reserved_cm,
-  CASE WHEN u.sellable THEN greatest(b.balance_cm - r.reserved_cm, 0) ELSE 0 END AS available_cm
+  b.balance,
+  r.reserved,
+  CASE WHEN u.sellable THEN greatest(b.balance - r.reserved, 0) ELSE 0 END AS available
 FROM stock_units u
 CROSS JOIN LATERAL (
-  SELECT coalesce(sum(length_cm), 0)::integer AS balance_cm
+  SELECT coalesce(sum(quantity), 0)::integer AS balance
   FROM stock_ledger WHERE stock_unit_id = u.id
 ) b
 CROSS JOIN LATERAL (
-  SELECT coalesce(sum(length_cm), 0)::integer AS reserved_cm
+  SELECT coalesce(sum(quantity), 0)::integer AS reserved
   FROM reservations
   WHERE stock_unit_id = u.id AND status = 'active' AND expires_at > now()
 ) r;
 
--- largest_piece_cm: maior corte contínuo possível (um corte sai de um único rolo).
+-- largest_lot: maior quantidade que sai de um único lote.
 CREATE VIEW variant_availability AS
 SELECT
   v.id AS variant_id,
-  coalesce(sum(a.available_cm), 0)::integer AS available_cm,
-  coalesce(max(a.available_cm), 0)::integer AS largest_piece_cm
+  coalesce(sum(a.available), 0)::integer AS available,
+  coalesce(max(a.available), 0)::integer AS largest_lot
 FROM product_variants v
 LEFT JOIN stock_unit_availability a ON a.variant_id = v.id
 GROUP BY v.id;
 
--- ===== migration 0002_card_surcharge =====
-ALTER TABLE "orders" DROP CONSTRAINT "orders_amounts_positive";
-ALTER TABLE "orders" DROP CONSTRAINT "orders_total_consistent";
-ALTER TABLE "orders" ADD COLUMN "card_surcharge_cents" integer DEFAULT 0 NOT NULL;
-ALTER TABLE "orders" ADD CONSTRAINT "orders_amounts_positive" CHECK ("orders"."subtotal_cents" >= 0 AND "orders"."coupon_discount_cents" >= 0 AND "orders"."pix_discount_cents" >= 0 AND "orders"."card_surcharge_cents" >= 0 AND "orders"."shipping_cents" >= 0);
-ALTER TABLE "orders" ADD CONSTRAINT "orders_total_consistent" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" - "orders"."coupon_discount_cents" - "orders"."pix_discount_cents" + "orders"."card_surcharge_cents" + "orders"."shipping_cents");
+-- Produto novo herda a unidade padrão da loja (store_settings 'stock.unit') no
+-- que não for informado. Mínimo, passo e lote único da loja só valem para
+-- produtos na mesma escala.
+CREATE FUNCTION fill_product_unit() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  store jsonb;
+  same boolean;
+BEGIN
+  SELECT value INTO store FROM store_settings WHERE key = 'stock.unit';
+  NEW.unit_scale := coalesce(NEW.unit_scale, (store->>'scale')::integer, 1);
+  same := NEW.unit_scale = coalesce((store->>'scale')::integer, 1);
+  NEW.unit_symbol := coalesce(NEW.unit_symbol, CASE WHEN same THEN store->>'symbol' END, 'un');
+  NEW.min_quantity := coalesce(NEW.min_quantity, CASE WHEN same THEN (store->>'min')::integer END, 1);
+  NEW.quantity_step := coalesce(NEW.quantity_step, CASE WHEN same THEN (store->>'step')::integer END, 1);
+  NEW.single_lot := coalesce(NEW.single_lot, CASE WHEN same THEN (store->>'singleLot')::boolean END, false);
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER products_fill_unit BEFORE INSERT ON products
+  FOR EACH ROW EXECUTE FUNCTION fill_product_unit();
+
+-- Mudar a escala reinterpretaria quantidades já registradas.
+CREATE FUNCTION guard_product_unit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM stock_ledger l
+    JOIN stock_units u ON u.id = l.stock_unit_id
+    JOIN product_variants v ON v.id = u.variant_id
+    WHERE v.product_id = OLD.id
+  ) OR EXISTS (SELECT 1 FROM order_items WHERE product_id = OLD.id) THEN
+    RAISE EXCEPTION 'O produto % já tem estoque ou pedidos: a escala da unidade não pode mudar', OLD.id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'products_unit_scale_locked';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER products_guard_unit BEFORE UPDATE OF unit_scale ON products
+  FOR EACH ROW WHEN (NEW.unit_scale IS DISTINCT FROM OLD.unit_scale)
+  EXECUTE FUNCTION guard_product_unit();
+
+CREATE FUNCTION fill_order_item_unit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.unit_scale IS NULL THEN
+    SELECT unit_scale INTO NEW.unit_scale FROM products WHERE id = NEW.product_id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER order_items_fill_unit BEFORE INSERT ON order_items
+  FOR EACH ROW EXECUTE FUNCTION fill_order_item_unit();
 
 -- ===== controle de migrations =====
 CREATE SCHEMA drizzle;
@@ -658,9 +703,8 @@ CREATE TABLE drizzle.__drizzle_migrations (
   created_at bigint
 );
 INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES
-  ('4e7fa3fe279ae743bbbdcdaa902e750e53f3afaf652dec1e08f7e0de49694638', 1795656922772),
-  ('7e18143f02184435c8de1beb0e39a627c8181f7938dadeb3245f144964e8f000', 1795656925458),
-  ('24f20f9516f6dfd9ea5e9af68f7a317fa3c1c9aef77eb474d0687acfa7dcd099', 1795711516812);
+  ('2664a1dd55d0fbc048ad4b8a60f7bb888285c55d5ed9e8fed8ac9a508ed171b5', 1795714100374),
+  ('f15f6c609c1a1826e62c25e0bcb142ca83beedf7e770da044486883766f9e142', 1795714110618);
 
 -- ===== fila de jobs (pg-boss) =====
 SET LOCAL lock_timeout = 30000;

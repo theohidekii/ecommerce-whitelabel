@@ -1,6 +1,6 @@
 {
-  "id": "5193a8f1-53aa-40d9-a782-b8db573cabbb",
-  "prevId": "01c57ea4-33a9-41c7-bf95-2ba370c62b58",
+  "id": "26f0a551-2756-4f76-bea1-e5f66c29de5c",
+  "prevId": "379d17ca-6735-4a5f-b2a9-f566bc61394a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1178,8 +1178,8 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "price_per_meter_cents": {
-          "name": "price_per_meter_cents",
+        "price_cents": {
+          "name": "price_cents",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -1264,7 +1264,7 @@
       "checkConstraints": {
         "product_variants_price_positive": {
           "name": "product_variants_price_positive",
-          "value": "\"product_variants\".\"price_per_meter_cents\" > 0"
+          "value": "\"product_variants\".\"price_cents\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -1340,14 +1340,14 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
-        "price_per_meter_cents": {
-          "name": "price_per_meter_cents",
+        "price_cents": {
+          "name": "price_cents",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "compare_at_price_per_meter_cents": {
-          "name": "compare_at_price_per_meter_cents",
+        "compare_at_price_cents": {
+          "name": "compare_at_price_cents",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -1358,38 +1358,38 @@
           "primaryKey": false,
           "notNull": false
         },
-        "composition": {
-          "name": "composition",
+        "unit_symbol": {
+          "name": "unit_symbol",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "grammage_gsm": {
-          "name": "grammage_gsm",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bolt_width_cm": {
-          "name": "bolt_width_cm",
+        "unit_scale": {
+          "name": "unit_scale",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "min_cut_cm": {
-          "name": "min_cut_cm",
+        "min_quantity": {
+          "name": "min_quantity",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "cut_step_cm": {
-          "name": "cut_step_cm",
+        "quantity_step": {
+          "name": "quantity_step",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "weight_grams_per_meter": {
-          "name": "weight_grams_per_meter",
+        "single_lot": {
+          "name": "single_lot",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "weight_grams_per_unit": {
+          "name": "weight_grams_per_unit",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -1406,8 +1406,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "package_height_mm_per_meter": {
-          "name": "package_height_mm_per_meter",
+        "package_height_mm_per_unit": {
+          "name": "package_height_mm_per_unit",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -1508,31 +1508,23 @@
       "checkConstraints": {
         "products_price_positive": {
           "name": "products_price_positive",
-          "value": "\"products\".\"price_per_meter_cents\" > 0"
+          "value": "\"products\".\"price_cents\" > 0"
         },
         "products_compare_at_above_price": {
           "name": "products_compare_at_above_price",
-          "value": "\"products\".\"compare_at_price_per_meter_cents\" > \"products\".\"price_per_meter_cents\""
+          "value": "\"products\".\"compare_at_price_cents\" > \"products\".\"price_cents\""
         },
         "products_pix_discount_range": {
           "name": "products_pix_discount_range",
           "value": "\"products\".\"pix_discount_bps\" BETWEEN 0 AND 10000"
         },
-        "products_grammage_positive": {
-          "name": "products_grammage_positive",
-          "value": "\"products\".\"grammage_gsm\" > 0"
-        },
-        "products_bolt_width_positive": {
-          "name": "products_bolt_width_positive",
-          "value": "\"products\".\"bolt_width_cm\" > 0"
-        },
-        "products_cut_rules_positive": {
-          "name": "products_cut_rules_positive",
-          "value": "\"products\".\"min_cut_cm\" > 0 AND \"products\".\"cut_step_cm\" > 0"
+        "products_unit_positive": {
+          "name": "products_unit_positive",
+          "value": "\"products\".\"unit_scale\" > 0 AND \"products\".\"min_quantity\" > 0 AND \"products\".\"quantity_step\" > 0"
         },
         "products_shipping_positive": {
           "name": "products_shipping_positive",
-          "value": "\"products\".\"weight_grams_per_meter\" > 0 AND \"products\".\"package_length_cm\" > 0 AND \"products\".\"package_width_cm\" > 0 AND \"products\".\"package_height_mm_per_meter\" > 0"
+          "value": "\"products\".\"weight_grams_per_unit\" > 0 AND \"products\".\"package_length_cm\" > 0 AND \"products\".\"package_width_cm\" > 0 AND \"products\".\"package_height_mm_per_unit\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -1886,14 +1878,20 @@
           "primaryKey": false,
           "notNull": true
         },
-        "length_cm": {
-          "name": "length_cm",
+        "quantity": {
+          "name": "quantity",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "price_per_meter_cents": {
-          "name": "price_per_meter_cents",
+        "unit_price_cents": {
+          "name": "unit_price_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_scale": {
+          "name": "unit_scale",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -1905,7 +1903,7 @@
           "notNull": true,
           "generated": {
             "type": "stored",
-            "as": "((\"price_per_meter_cents\"::bigint * \"length_cm\" + 50) / 100)::integer"
+            "as": "((\"unit_price_cents\"::bigint * \"quantity\" + \"unit_scale\" / 2) / \"unit_scale\")::integer"
           }
         },
         "snapshot": {
@@ -2017,13 +2015,17 @@
       },
       "policies": {},
       "checkConstraints": {
-        "order_items_length_positive": {
-          "name": "order_items_length_positive",
-          "value": "\"order_items\".\"length_cm\" > 0"
+        "order_items_quantity_positive": {
+          "name": "order_items_quantity_positive",
+          "value": "\"order_items\".\"quantity\" > 0"
+        },
+        "order_items_scale_positive": {
+          "name": "order_items_scale_positive",
+          "value": "\"order_items\".\"unit_scale\" > 0"
         },
         "order_items_price_positive": {
           "name": "order_items_price_positive",
-          "value": "\"order_items\".\"price_per_meter_cents\" > 0"
+          "value": "\"order_items\".\"unit_price_cents\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -2129,6 +2131,13 @@
         },
         "pix_discount_cents": {
           "name": "pix_discount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "card_surcharge_cents": {
+          "name": "card_surcharge_cents",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -2345,7 +2354,7 @@
         },
         "orders_amounts_positive": {
           "name": "orders_amounts_positive",
-          "value": "\"orders\".\"subtotal_cents\" >= 0 AND \"orders\".\"coupon_discount_cents\" >= 0 AND \"orders\".\"pix_discount_cents\" >= 0 AND \"orders\".\"shipping_cents\" >= 0"
+          "value": "\"orders\".\"subtotal_cents\" >= 0 AND \"orders\".\"coupon_discount_cents\" >= 0 AND \"orders\".\"pix_discount_cents\" >= 0 AND \"orders\".\"card_surcharge_cents\" >= 0 AND \"orders\".\"shipping_cents\" >= 0"
         },
         "orders_discount_within_subtotal": {
           "name": "orders_discount_within_subtotal",
@@ -2353,7 +2362,7 @@
         },
         "orders_total_consistent": {
           "name": "orders_total_consistent",
-          "value": "\"orders\".\"total_cents\" = \"orders\".\"subtotal_cents\" - \"orders\".\"coupon_discount_cents\" - \"orders\".\"pix_discount_cents\" + \"orders\".\"shipping_cents\""
+          "value": "\"orders\".\"total_cents\" = \"orders\".\"subtotal_cents\" - \"orders\".\"coupon_discount_cents\" - \"orders\".\"pix_discount_cents\" + \"orders\".\"card_surcharge_cents\" + \"orders\".\"shipping_cents\""
         }
       },
       "isRLSEnabled": false
@@ -2587,8 +2596,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "length_cm": {
-          "name": "length_cm",
+        "quantity": {
+          "name": "quantity",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -2731,9 +2740,9 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "reservations_length_positive": {
-          "name": "reservations_length_positive",
-          "value": "\"reservations\".\"length_cm\" > 0"
+        "reservations_quantity_positive": {
+          "name": "reservations_quantity_positive",
+          "value": "\"reservations\".\"quantity\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -2772,8 +2781,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "length_cm": {
-          "name": "length_cm",
+        "quantity": {
+          "name": "quantity",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -2931,7 +2940,7 @@
       "checkConstraints": {
         "stock_ledger_sign_matches_type": {
           "name": "stock_ledger_sign_matches_type",
-          "value": "(\"stock_ledger\".\"entry_type\" IN ('receipt', 'return') AND \"stock_ledger\".\"length_cm\" > 0)\n        OR (\"stock_ledger\".\"entry_type\" IN ('sale', 'loss') AND \"stock_ledger\".\"length_cm\" < 0)\n        OR (\"stock_ledger\".\"entry_type\" = 'adjustment' AND \"stock_ledger\".\"length_cm\" <> 0)"
+          "value": "(\"stock_ledger\".\"entry_type\" IN ('receipt', 'return') AND \"stock_ledger\".\"quantity\" > 0)\n        OR (\"stock_ledger\".\"entry_type\" IN ('sale', 'loss') AND \"stock_ledger\".\"quantity\" < 0)\n        OR (\"stock_ledger\".\"entry_type\" = 'adjustment' AND \"stock_ledger\".\"quantity\" <> 0)"
         }
       },
       "isRLSEnabled": false
@@ -2969,11 +2978,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "dye_lot": {
-          "name": "dye_lot",
+        "lot_code": {
+          "name": "lot_code",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "location": {
           "name": "location",
@@ -3017,8 +3026,8 @@
         }
       },
       "indexes": {
-        "stock_units_variant_dye_lot_idx": {
-          "name": "stock_units_variant_dye_lot_idx",
+        "stock_units_variant_lot_code_idx": {
+          "name": "stock_units_variant_lot_code_idx",
           "columns": [
             {
               "expression": "variant_id",
@@ -3027,7 +3036,7 @@
               "nulls": "last"
             },
             {
-              "expression": "dye_lot",
+              "expression": "lot_code",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

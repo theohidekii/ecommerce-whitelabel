@@ -20,14 +20,14 @@ posterior apaga). Os nomes novos são em inglês, para padronizar com o código 
 | 8 | `failed_jobs` | **Adaptar** | schema `pgboss` | O pg-boss guarda as falhas (estado `failed` e fila de mortos). |
 | 9 | `enderecos` | Manter | `addresses` | CEP com 8 dígitos. |
 | 10 | `categorias` | Manter | `categories` | Entra `position`. |
-| 11 | `produtos` | **Adaptar** | `products` | Preço por metro em centavos. Saem `estoque`, `estoque_compartilhado`, `custo_compra`, `frete_compra`, `desconto_percentual`, `em_promocao` (promoção = há preço "de") e `em_breve`/`exclusivo` (já eram `tags`). Entram largura do rolo, composição, gramatura, corte mínimo e passo, peso e pacote por metro. |
+| 11 | `produtos` | **Adaptar** | `products` | Preço em centavos por unidade de venda. Saem `estoque`, `estoque_compartilhado`, `custo_compra`, `frete_compra`, `desconto_percentual`, `em_promocao` (promoção = há preço "de") e `em_breve`/`exclusivo` (já eram `tags`). Entram unidade de venda (símbolo, escala, mínimo, passo, lote único), peso e pacote por unidade. |
 | 12 | `produto_imagens` | Manter | `product_images` | `caminho` vira `storage_key` (R2). Uma capa por produto, garantida pelo banco. |
 | 13 | `produto_opcao_grupos` | Manter | `product_option_groups` | |
 | 14 | `produto_opcao_valores` | Manter | `product_option_values` | |
-| 15 | `produto_variantes` | **Adaptar** | `product_variants` | Sai `estoque`. Preço por metro opcional (herda do produto). Entra `sku`. Todo produto tem ao menos uma variante. |
+| 15 | `produto_variantes` | **Adaptar** | `product_variants` | Sai `estoque`. Preço opcional (herda do produto). Entra `sku`. Todo produto tem ao menos uma variante. |
 | 16 | `produto_variante_imagens` | Manter | `product_variant_images` | O banco garante que variante e imagem são do mesmo produto. |
 | 17 | `pedidos` | Manter/adaptar | `orders` | Mantém convidado, frete e rastreio. Valores separados em centavos, com total conferido pelo banco. Cópia do endereço no pedido. Saem `frete_custo_real` e `nota_fiscal_imagem_path`. |
-| 18 | `itens_pedido` | **Adaptar** | `order_items` | `quantidade` vira `length_cm`; guarda o preço por metro; total calculado pelo banco. Saem custo declarado e status de preparação (fluxo de compra em fornecedor). |
+| 18 | `itens_pedido` | **Adaptar** | `order_items` | `quantidade` passa a ser em unidades de estoque; guarda o preço e a escala; total calculado pelo banco. Saem custo declarado e status de preparação (fluxo de compra em fornecedor). |
 | 19 | `pagamentos` | Manter | `payments` | Entram `idempotency_key`, status `refunded` e unicidade do id no gateway. |
 | 20 | `favoritos` | Manter | `favorites` | |
 | 21 | `cupons` | Manter | `coupons` | `valor` vira `percent_bps` ou `amount_cents`. Saem parceiro (`user_id`) e comissão. Mantém restrição por cliente. |
@@ -48,9 +48,9 @@ posterior apaga). Os nomes novos são em inglês, para padronizar com o código 
 
 | Tabela | Para quê |
 |---|---|
-| `stock_units` | Rolos/peças, com lote de tingimento (`dye_lot`). |
-| `stock_ledger` | Movimentos em `length_cm`, somente inclusão. O saldo é a soma. |
-| `reservations` | Reserva de metragem com expiração. |
+| `stock_units` | Lotes físicos (remessa, caixa, rolo), com `lot_code` opcional. |
+| `stock_ledger` | Movimentos de `quantity`, somente inclusão. O saldo é a soma. |
+| `reservations` | Reserva de estoque com expiração. |
 | `webhook_events` | Idempotência de webhooks. |
 | `audit_log` | Trilha de ações, somente inclusão. |
 | `credentials` | Segredos de integração cifrados. |
@@ -80,6 +80,13 @@ Resultado: **24 tabelas** em `public` (18 portadas + 6 novas), 2 visões
 | Pedido que entra em `pendente` agenda aviso de carrinho abandonado em 30 min. | `PedidoObserver` | Dia 9 (n8n). |
 | Webhook com assinatura inválida em produção. | `docs/mercado-pago-webhook-backlog.md` | Dia 8: testar com pagamento real. |
 
+## Unidade de venda
+
+O guia previa estoque em centímetros. O modelo é genérico: cada produto tem símbolo e escala
+(`stock.unit` define o padrão da loja) e todas as quantidades são inteiros na unidade de estoque.
+Composição, gramatura e largura passaram para a ficha técnica livre (`specs`). Para vender como o
+guia descreve, use escala 100, mínimo 50, passo 10 e lote único. Veja o README.
+
 ## Preço PIX x cartão
 
 Por padrão não há desconto nem acréscimo. Cada loja liga o que quiser em `store_settings`:
@@ -97,6 +104,6 @@ Garantido pelo banco: ledger e auditoria imutáveis; saldo nunca negativo; reser
 que o disponível, inclusive em compras simultâneas; venda não consome reserva de outro pedido;
 a mesma reserva não é baixada duas vezes.
 
-Fica em `packages/core`: escolher o rolo, aplicar corte mínimo e passo, recalcular preços e
-subtotais, reservar vários rolos em ordem de id (evita deadlock), chamar
+Fica em `packages/core`: escolher o lote, aplicar mínimo e passo, recalcular preços e
+subtotais, reservar vários lotes em ordem de id (evita deadlock), chamar
 `release_expired_reservations()` periodicamente e transições de status do pedido.

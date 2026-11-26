@@ -27,7 +27,7 @@ describe("database/setup.sql, a query única de um cliente novo", () => {
     expect(parseStoreConfig(rows)).toMatchObject({
       name: "Minha Loja",
       pricing: { pixDiscountBps: 0, cardSurchargeBps: 0 },
-      cut: { minCm: 1, stepCm: 1 },
+      stockUnit: { symbol: "un", scale: 1, min: 1, step: 1, singleLot: false },
       reservationTtlMinutes: 30,
       warnings: [],
     });

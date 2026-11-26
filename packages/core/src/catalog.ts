@@ -1,10 +1,10 @@
 /** Regras de catálogo: o que a variante herda do produto, corte, filtros e imagens. */
 
 export function variantPriceCents(
-  variant: { pricePerMeterCents: number | null },
-  product: { pricePerMeterCents: number },
+  variant: { priceCents: number | null },
+  product: { priceCents: number },
 ) {
-  return variant.pricePerMeterCents ?? product.pricePerMeterCents;
+  return variant.priceCents ?? product.priceCents;
 }
 
 /** Texto próprio da variante, ou o do produto. Em branco conta como ausente. */
@@ -19,20 +19,8 @@ export function inheritSpecs(
   return own && Object.keys(own).length > 0 ? own : (fallback ?? {});
 }
 
-export type CutRules = { minCm: number; stepCm: number };
-
-export function cutRules(
-  product: { minCutCm: number | null; cutStepCm: number | null },
-  store: CutRules,
-): CutRules {
-  return { minCm: product.minCutCm ?? store.minCm, stepCm: product.cutStepCm ?? store.stepCm };
-}
-
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 export const formatMoney = (cents: number) => money.format(cents / 100);
-
-const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
-export const formatLength = (cm: number) => (cm < 100 ? `${cm} cm` : `${decimal.format(cm / 100)} m`);
 
 export const catalogSorts = ["name", "price_asc", "price_desc", "featured", "newest", "sale"] as const;
 export type CatalogSort = (typeof catalogSorts)[number];

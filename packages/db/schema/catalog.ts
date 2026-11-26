@@ -26,25 +26,30 @@ export const products = pgTable(
     tags: text().array().notNull().default(sql`'{}'::text[]`),
 
     // Preço por metro, em centavos
-    pricePerMeterCents: integer().notNull(),
+    priceCents: integer().notNull(),
     /** Preço "de" (riscado). Há promoção quando preenchido. */
-    compareAtPricePerMeterCents: integer(),
+    compareAtPriceCents: integer(),
     /** Em pontos-base (500 = 5%). Nulo = usa a configuração da loja. */
     pixDiscountBps: integer(),
 
-    // Venda por metro
-    composition: text(),
-    grammageGsm: integer(),
-    boltWidthCm: integer("bolt_width_cm").notNull(),
-    /** Nulos = usam a configuração da loja. */
-    minCutCm: integer("min_cut_cm"),
-    cutStepCm: integer("cut_step_cm"),
+    /**
+     * Unidade de venda. O preço vale para `unitScale` unidades de estoque
+     * (ex.: "m" com escala 100 = estoque em centímetros, preço por metro).
+     * Vazios na inclusão = padrão da loja (`stock.unit`), preenchido por trigger.
+     */
+    unitSymbol: text().notNull(),
+    unitScale: integer().notNull(),
+    /** Quantidade mínima e passo, em unidades de estoque. */
+    minQuantity: integer().notNull(),
+    quantityStep: integer().notNull(),
+    /** true = a quantidade de um item sai de um único lote (ex.: corte de um rolo). */
+    singleLot: boolean().notNull(),
 
-    // Frete: peso e pacote calculados a partir da metragem
-    weightGramsPerMeter: integer().notNull(),
+    // Frete: peso e pacote por unidade de venda
+    weightGramsPerUnit: integer().notNull(),
     packageLengthCm: integer("package_length_cm").notNull(),
     packageWidthCm: integer("package_width_cm").notNull(),
-    packageHeightMmPerMeter: integer().notNull(),
+    packageHeightMmPerUnit: integer().notNull(),
 
     featured: boolean().notNull().default(false),
     active: boolean().notNull().default(true),
@@ -53,15 +58,16 @@ export const products = pgTable(
   (t) => [
     index("products_category_id_idx").on(t.categoryId),
     index("products_active_featured_idx").on(t.active, t.featured),
-    check("products_price_positive", sql`${t.pricePerMeterCents} > 0`),
-    check("products_compare_at_above_price", sql`${t.compareAtPricePerMeterCents} > ${t.pricePerMeterCents}`),
+    check("products_price_positive", sql`${t.priceCents} > 0`),
+    check("products_compare_at_above_price", sql`${t.compareAtPriceCents} > ${t.priceCents}`),
     check("products_pix_discount_range", sql`${t.pixDiscountBps} BETWEEN 0 AND 10000`),
-    check("products_grammage_positive", sql`${t.grammageGsm} > 0`),
-    check("products_bolt_width_positive", sql`${t.boltWidthCm} > 0`),
-    check("products_cut_rules_positive", sql`${t.minCutCm} > 0 AND ${t.cutStepCm} > 0`),
+    check(
+      "products_unit_positive",
+      sql`${t.unitScale} > 0 AND ${t.minQuantity} > 0 AND ${t.quantityStep} > 0`,
+    ),
     check(
       "products_shipping_positive",
-      sql`${t.weightGramsPerMeter} > 0 AND ${t.packageLengthCm} > 0 AND ${t.packageWidthCm} > 0 AND ${t.packageHeightMmPerMeter} > 0`,
+      sql`${t.weightGramsPerUnit} > 0 AND ${t.packageLengthCm} > 0 AND ${t.packageWidthCm} > 0 AND ${t.packageHeightMmPerUnit} > 0`,
     ),
   ],
 );
@@ -122,7 +128,7 @@ export const productVariants = pgTable(
     /** Ex.: { "Cor": "Azul" } */
     optionValues: jsonb().$type<Record<string, string>>().notNull().default({}),
     /** Nulo = herda o preço do produto. */
-    pricePerMeterCents: integer(),
+    priceCents: integer(),
     description: text(),
     specs: jsonb().$type<Record<string, string>>(),
     active: boolean().notNull().default(true),
@@ -131,7 +137,7 @@ export const productVariants = pgTable(
   (t) => [
     unique("product_variants_id_product_unique").on(t.id, t.productId),
     unique("product_variants_product_options_unique").on(t.productId, t.optionValues),
-    check("product_variants_price_positive", sql`${t.pricePerMeterCents} > 0`),
+    check("product_variants_price_positive", sql`${t.priceCents} > 0`),
   ],
 );
 

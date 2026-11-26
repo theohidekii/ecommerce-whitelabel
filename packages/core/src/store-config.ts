@@ -39,6 +39,18 @@ const imageUrl = z.union([z.string().regex(/^\/(?![/\\])/), z.url({ protocol: /^
 const basisPoints = z.int().min(0).max(10_000);
 const positiveInt = z.int().positive();
 
+/**
+ * Unidade padrão dos produtos novos. `scale` = quantas unidades de estoque
+ * formam uma unidade de venda; `min` e `step` são em unidades de estoque.
+ */
+const stockUnit = z.strictObject({
+  symbol: z.string().trim().min(1).max(10),
+  scale: z.int().min(1).max(1_000_000),
+  min: positiveInt.default(1),
+  step: positiveInt.default(1),
+  singleLot: z.boolean().default(false),
+});
+
 const displaySettings = {
   "store.name": text,
   "store.domain": text,
@@ -55,8 +67,7 @@ const displaySettings = {
 const ruleSettings = {
   "pricing.pix_discount_bps": basisPoints,
   "pricing.card_surcharge_bps": basisPoints,
-  "cut.min_cm": positiveInt,
-  "cut.step_cm": positiveInt,
+  "stock.unit": stockUnit,
   "checkout.reservation_ttl_minutes": positiveInt,
 };
 
@@ -75,7 +86,8 @@ export type StoreConfig = {
   theme: StoreTheme;
   /** Taxas em pontos-base: 100 = 1%. */
   pricing: { pixDiscountBps: number; cardSurchargeBps: number };
-  cut: { minCm: number; stepCm: number };
+  /** Padrão para produtos novos; cada produto guarda a própria unidade. */
+  stockUnit: z.output<typeof stockUnit>;
   reservationTtlMinutes: number;
   warnings: string[];
 };
@@ -119,7 +131,7 @@ export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}
       pixDiscountBps: read("pricing.pix_discount_bps") ?? 0,
       cardSurchargeBps: read("pricing.card_surcharge_bps") ?? 0,
     },
-    cut: { minCm: read("cut.min_cm") ?? 1, stepCm: read("cut.step_cm") ?? 1 },
+    stockUnit: read("stock.unit") ?? { symbol: "un", scale: 1, min: 1, step: 1, singleLot: false },
     reservationTtlMinutes: read("checkout.reservation_ttl_minutes") ?? 30,
     warnings,
   };

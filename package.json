@@ -16,7 +16,8 @@
     "start": "pnpm --filter @skale/loja start",
     "build": "pnpm --filter @skale/loja build",
     "store:configure": "pnpm --filter @skale/loja store:configure",
-    "product:images": "pnpm --filter @skale/loja product:images"
+    "product:images": "pnpm --filter @skale/loja product:images",
+    "stock": "pnpm --filter @skale/loja stock"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

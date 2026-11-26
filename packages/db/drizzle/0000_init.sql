@@ -134,7 +134,7 @@ CREATE TABLE "product_variants" (
 	"product_id" bigint NOT NULL,
 	"sku" text NOT NULL,
 	"option_values" jsonb DEFAULT '{}'::jsonb NOT NULL,
-	"price_per_meter_cents" integer,
+	"price_cents" integer,
 	"description" text,
 	"specs" jsonb,
 	"active" boolean DEFAULT true NOT NULL,
@@ -143,7 +143,7 @@ CREATE TABLE "product_variants" (
 	CONSTRAINT "product_variants_sku_unique" UNIQUE("sku"),
 	CONSTRAINT "product_variants_id_product_unique" UNIQUE("id","product_id"),
 	CONSTRAINT "product_variants_product_options_unique" UNIQUE("product_id","option_values"),
-	CONSTRAINT "product_variants_price_positive" CHECK ("product_variants"."price_per_meter_cents" > 0)
+	CONSTRAINT "product_variants_price_positive" CHECK ("product_variants"."price_cents" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "products" (
@@ -156,30 +156,28 @@ CREATE TABLE "products" (
 	"description" text DEFAULT '' NOT NULL,
 	"specs" jsonb,
 	"tags" text[] DEFAULT '{}'::text[] NOT NULL,
-	"price_per_meter_cents" integer NOT NULL,
-	"compare_at_price_per_meter_cents" integer,
+	"price_cents" integer NOT NULL,
+	"compare_at_price_cents" integer,
 	"pix_discount_bps" integer,
-	"composition" text,
-	"grammage_gsm" integer,
-	"bolt_width_cm" integer NOT NULL,
-	"min_cut_cm" integer,
-	"cut_step_cm" integer,
-	"weight_grams_per_meter" integer NOT NULL,
+	"unit_symbol" text NOT NULL,
+	"unit_scale" integer NOT NULL,
+	"min_quantity" integer NOT NULL,
+	"quantity_step" integer NOT NULL,
+	"single_lot" boolean NOT NULL,
+	"weight_grams_per_unit" integer NOT NULL,
 	"package_length_cm" integer NOT NULL,
 	"package_width_cm" integer NOT NULL,
-	"package_height_mm_per_meter" integer NOT NULL,
+	"package_height_mm_per_unit" integer NOT NULL,
 	"featured" boolean DEFAULT false NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "products_slug_unique" UNIQUE("slug"),
-	CONSTRAINT "products_price_positive" CHECK ("products"."price_per_meter_cents" > 0),
-	CONSTRAINT "products_compare_at_above_price" CHECK ("products"."compare_at_price_per_meter_cents" > "products"."price_per_meter_cents"),
+	CONSTRAINT "products_price_positive" CHECK ("products"."price_cents" > 0),
+	CONSTRAINT "products_compare_at_above_price" CHECK ("products"."compare_at_price_cents" > "products"."price_cents"),
 	CONSTRAINT "products_pix_discount_range" CHECK ("products"."pix_discount_bps" BETWEEN 0 AND 10000),
-	CONSTRAINT "products_grammage_positive" CHECK ("products"."grammage_gsm" > 0),
-	CONSTRAINT "products_bolt_width_positive" CHECK ("products"."bolt_width_cm" > 0),
-	CONSTRAINT "products_cut_rules_positive" CHECK ("products"."min_cut_cm" > 0 AND "products"."cut_step_cm" > 0),
-	CONSTRAINT "products_shipping_positive" CHECK ("products"."weight_grams_per_meter" > 0 AND "products"."package_length_cm" > 0 AND "products"."package_width_cm" > 0 AND "products"."package_height_mm_per_meter" > 0)
+	CONSTRAINT "products_unit_positive" CHECK ("products"."unit_scale" > 0 AND "products"."min_quantity" > 0 AND "products"."quantity_step" > 0),
+	CONSTRAINT "products_shipping_positive" CHECK ("products"."weight_grams_per_unit" > 0 AND "products"."package_length_cm" > 0 AND "products"."package_width_cm" > 0 AND "products"."package_height_mm_per_unit" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "coupons" (
@@ -219,15 +217,17 @@ CREATE TABLE "order_items" (
 	"order_id" bigint NOT NULL,
 	"product_id" bigint NOT NULL,
 	"variant_id" bigint NOT NULL,
-	"length_cm" integer NOT NULL,
-	"price_per_meter_cents" integer NOT NULL,
-	"total_cents" integer GENERATED ALWAYS AS ((("price_per_meter_cents"::bigint * "length_cm" + 50) / 100)::integer) STORED NOT NULL,
+	"quantity" integer NOT NULL,
+	"unit_price_cents" integer NOT NULL,
+	"unit_scale" integer NOT NULL,
+	"total_cents" integer GENERATED ALWAYS AS ((("unit_price_cents"::bigint * "quantity" + "unit_scale" / 2) / "unit_scale")::integer) STORED NOT NULL,
 	"snapshot" jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "order_items_order_variant_unique" UNIQUE("order_id","variant_id"),
-	CONSTRAINT "order_items_length_positive" CHECK ("order_items"."length_cm" > 0),
-	CONSTRAINT "order_items_price_positive" CHECK ("order_items"."price_per_meter_cents" > 0)
+	CONSTRAINT "order_items_quantity_positive" CHECK ("order_items"."quantity" > 0),
+	CONSTRAINT "order_items_scale_positive" CHECK ("order_items"."unit_scale" > 0),
+	CONSTRAINT "order_items_price_positive" CHECK ("order_items"."unit_price_cents" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "orders" (
@@ -245,6 +245,7 @@ CREATE TABLE "orders" (
 	"subtotal_cents" integer DEFAULT 0 NOT NULL,
 	"coupon_discount_cents" integer DEFAULT 0 NOT NULL,
 	"pix_discount_cents" integer DEFAULT 0 NOT NULL,
+	"card_surcharge_cents" integer DEFAULT 0 NOT NULL,
 	"shipping_cents" integer DEFAULT 0 NOT NULL,
 	"total_cents" integer DEFAULT 0 NOT NULL,
 	"coupon_id" bigint,
@@ -260,9 +261,9 @@ CREATE TABLE "orders" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "orders_guestToken_unique" UNIQUE("guest_token"),
 	CONSTRAINT "orders_has_owner" CHECK ("orders"."user_id" IS NOT NULL OR "orders"."guest_token" IS NOT NULL),
-	CONSTRAINT "orders_amounts_positive" CHECK ("orders"."subtotal_cents" >= 0 AND "orders"."coupon_discount_cents" >= 0 AND "orders"."pix_discount_cents" >= 0 AND "orders"."shipping_cents" >= 0),
+	CONSTRAINT "orders_amounts_positive" CHECK ("orders"."subtotal_cents" >= 0 AND "orders"."coupon_discount_cents" >= 0 AND "orders"."pix_discount_cents" >= 0 AND "orders"."card_surcharge_cents" >= 0 AND "orders"."shipping_cents" >= 0),
 	CONSTRAINT "orders_discount_within_subtotal" CHECK ("orders"."coupon_discount_cents" + "orders"."pix_discount_cents" <= "orders"."subtotal_cents"),
-	CONSTRAINT "orders_total_consistent" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" - "orders"."coupon_discount_cents" - "orders"."pix_discount_cents" + "orders"."shipping_cents")
+	CONSTRAINT "orders_total_consistent" CHECK ("orders"."total_cents" = "orders"."subtotal_cents" - "orders"."coupon_discount_cents" - "orders"."pix_discount_cents" + "orders"."card_surcharge_cents" + "orders"."shipping_cents")
 );
 --> statement-breakpoint
 CREATE TABLE "payments" (
@@ -291,36 +292,36 @@ CREATE TABLE "reservations" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "reservations_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"stock_unit_id" bigint NOT NULL,
 	"order_item_id" bigint NOT NULL,
-	"length_cm" integer NOT NULL,
+	"quantity" integer NOT NULL,
 	"status" "reservation_status" DEFAULT 'active' NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"closed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "reservations_length_positive" CHECK ("reservations"."length_cm" > 0)
+	CONSTRAINT "reservations_quantity_positive" CHECK ("reservations"."quantity" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "stock_ledger" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "stock_ledger_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"stock_unit_id" bigint NOT NULL,
 	"entry_type" "stock_entry_type" NOT NULL,
-	"length_cm" integer NOT NULL,
+	"quantity" integer NOT NULL,
 	"order_item_id" bigint,
 	"reservation_id" bigint,
 	"reason" text,
 	"created_by" bigint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "stock_ledger_sign_matches_type" CHECK (("stock_ledger"."entry_type" IN ('receipt', 'return') AND "stock_ledger"."length_cm" > 0)
-        OR ("stock_ledger"."entry_type" IN ('sale', 'loss') AND "stock_ledger"."length_cm" < 0)
-        OR ("stock_ledger"."entry_type" = 'adjustment' AND "stock_ledger"."length_cm" <> 0))
+	CONSTRAINT "stock_ledger_sign_matches_type" CHECK (("stock_ledger"."entry_type" IN ('receipt', 'return') AND "stock_ledger"."quantity" > 0)
+        OR ("stock_ledger"."entry_type" IN ('sale', 'loss') AND "stock_ledger"."quantity" < 0)
+        OR ("stock_ledger"."entry_type" = 'adjustment' AND "stock_ledger"."quantity" <> 0))
 );
 --> statement-breakpoint
 CREATE TABLE "stock_units" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "stock_units_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"variant_id" bigint NOT NULL,
 	"code" text NOT NULL,
-	"dye_lot" text NOT NULL,
+	"lot_code" text,
 	"location" text,
 	"notes" text,
 	"sellable" boolean DEFAULT true NOT NULL,
@@ -442,7 +443,7 @@ CREATE UNIQUE INDEX "reservations_one_active_per_item_unit" ON "reservations" US
 CREATE INDEX "stock_ledger_unit_idx" ON "stock_ledger" USING btree ("stock_unit_id");--> statement-breakpoint
 CREATE INDEX "stock_ledger_order_item_id_idx" ON "stock_ledger" USING btree ("order_item_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "stock_ledger_reservation_entry_unique" ON "stock_ledger" USING btree ("reservation_id","entry_type") WHERE "stock_ledger"."reservation_id" IS NOT NULL;--> statement-breakpoint
-CREATE INDEX "stock_units_variant_dye_lot_idx" ON "stock_units" USING btree ("variant_id","dye_lot");--> statement-breakpoint
+CREATE INDEX "stock_units_variant_lot_code_idx" ON "stock_units" USING btree ("variant_id","lot_code");--> statement-breakpoint
 CREATE INDEX "audit_log_entity_idx" ON "audit_log" USING btree ("entity_type","entity_id");--> statement-breakpoint
 CREATE INDEX "audit_log_created_at_idx" ON "audit_log" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "webhook_events_status_idx" ON "webhook_events" USING btree ("status","created_at");

@@ -94,13 +94,16 @@ export const orderItems = pgTable(
     orderId: ref().notNull().references(() => orders.id, { onDelete: "cascade" }),
     productId: ref().notNull().references(() => products.id, { onDelete: "restrict" }),
     variantId: ref().notNull(),
-    lengthCm: integer("length_cm").notNull(),
-    /** Preço por metro no momento da compra. */
-    pricePerMeterCents: integer().notNull(),
+    /** Em unidades de estoque. */
+    quantity: integer().notNull(),
+    /** Preço por unidade de venda no momento da compra. */
+    unitPriceCents: integer().notNull(),
+    /** Cópia da escala do produto; vazia na inclusão = preenchida por trigger. */
+    unitScale: integer().notNull(),
     /** Calculado pelo banco, arredondando meio centavo para cima. */
     totalCents: integer()
       .notNull()
-      .generatedAlwaysAs(sql`(("price_per_meter_cents"::bigint * "length_cm" + 50) / 100)::integer`),
+      .generatedAlwaysAs(sql`(("unit_price_cents"::bigint * "quantity" + "unit_scale" / 2) / "unit_scale")::integer`),
     /** Nome do produto e opções no momento da compra. */
     snapshot: jsonb().$type<{ productName: string; sku: string; options: Record<string, string> }>().notNull(),
     ...timestamps,
@@ -114,8 +117,9 @@ export const orderItems = pgTable(
       columns: [t.variantId, t.productId],
       foreignColumns: [productVariants.id, productVariants.productId],
     }).onDelete("restrict"),
-    check("order_items_length_positive", sql`${t.lengthCm} > 0`),
-    check("order_items_price_positive", sql`${t.pricePerMeterCents} > 0`),
+    check("order_items_quantity_positive", sql`${t.quantity} > 0`),
+    check("order_items_scale_positive", sql`${t.unitScale} > 0`),
+    check("order_items_price_positive", sql`${t.unitPriceCents} > 0`),
   ],
 );
 

@@ -1,4 +1,4 @@
-import type { CatalogQuery, CatalogSort, CutRules } from "@skale/core";
+import type { CatalogQuery, CatalogSort } from "@skale/core";
 import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, sql, type SQL } from "drizzle-orm";
 import { integer, pgView } from "drizzle-orm/pg-core";
 import {
@@ -15,8 +15,8 @@ import type { Db } from "./client";
 /** Visão criada na migration de regras (ledger menos reservas ativas). */
 const variantAvailability = pgView("variant_availability", {
   variantId: integer("variant_id").notNull(),
-  availableCm: integer("available_cm").notNull(),
-  largestPieceCm: integer("largest_piece_cm").notNull(),
+  available: integer().notNull(),
+  largestLot: integer("largest_lot").notNull(),
 }).existing();
 
 export const CATALOG_PAGE_SIZE = 12;
@@ -25,16 +25,16 @@ export const CATALOG_PAGE_SIZE = 12;
  * Preço e estoque de cada produto, considerando só variantes ativas. Quem não
  * tem nenhuma não aparece na loja.
  */
-function offers(db: Db, cut: CutRules) {
-  const price = sql`coalesce(${productVariants.pricePerMeterCents}, ${products.pricePerMeterCents})`;
+function offers(db: Db) {
+  const price = sql`coalesce(${productVariants.priceCents}, ${products.priceCents})`;
   return db
     .select({
       productId: productVariants.productId,
       minPrice: sql<number>`min(${price})`.mapWith(Number).as("min_price"),
       maxPrice: sql<number>`max(${price})`.mapWith(Number).as("max_price"),
-      inStock: sql<boolean>`bool_or(${variantAvailability.largestPieceCm} >= coalesce(${products.minCutCm}, ${cut.minCm}::integer))`.as(
-        "in_stock",
-      ),
+      inStock: sql<boolean>`bool_or(
+        case when ${products.singleLot} then ${variantAvailability.largestLot} else ${variantAvailability.available} end
+          >= ${products.minQuantity})`.as("in_stock"),
     })
     .from(productVariants)
     .innerJoin(products, eq(products.id, productVariants.productId))
@@ -56,8 +56,9 @@ function selectCards(db: Db, offer: Offers) {
       name: products.name,
       categoryName: categories.name,
       priceCents: offer.minPrice,
+      unitSymbol: products.unitSymbol,
       maxPriceCents: offer.maxPrice,
-      compareAtPriceCents: products.compareAtPricePerMeterCents,
+      compareAtPriceCents: products.compareAtPriceCents,
       coverKey: productImages.storageKey,
       coverAlt: productImages.altText,
       inStock: offer.inStock,
@@ -94,13 +95,13 @@ function sortOrder(sort: CatalogSort, offer: Offers): SQL[] {
     price_desc: [desc(offer.minPrice)],
     featured: [desc(products.featured)],
     newest: [desc(products.createdAt)],
-    sale: [desc(isNotNull(products.compareAtPricePerMeterCents)), asc(offer.minPrice)],
+    sale: [desc(isNotNull(products.compareAtPriceCents)), asc(offer.minPrice)],
   };
   return [...bySort[sort], asc(products.name), asc(products.id)];
 }
 
-export async function searchProducts(db: Db, query: CatalogQuery, cut: CutRules, pageSize = CATALOG_PAGE_SIZE) {
-  const offer = offers(db, cut);
+export async function searchProducts(db: Db, query: CatalogQuery, pageSize = CATALOG_PAGE_SIZE) {
+  const offer = offers(db);
   const pattern = query.search === null ? null : `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
   const where = and(
     visible(),
@@ -108,7 +109,7 @@ export async function searchProducts(db: Db, query: CatalogQuery, cut: CutRules,
     pattern === null ? undefined : sql`${fold(products.name)} like ${fold(sql`${pattern}::text`)}`,
     query.minPriceCents === null ? undefined : sql`${offer.minPrice} >= ${query.minPriceCents}`,
     query.maxPriceCents === null ? undefined : sql`${offer.minPrice} <= ${query.maxPriceCents}`,
-    query.onSale ? isNotNull(products.compareAtPricePerMeterCents) : undefined,
+    query.onSale ? isNotNull(products.compareAtPriceCents) : undefined,
     query.inStock ? sql`${offer.inStock}` : undefined,
     query.featured ? eq(products.featured, true) : undefined,
   );
@@ -133,8 +134,8 @@ export async function searchProducts(db: Db, query: CatalogQuery, cut: CutRules,
 }
 
 /** Produtos em destaque; sem nenhum, os mais novos. */
-export async function listFeaturedProducts(db: Db, cut: CutRules, limit: number) {
-  const offer = offers(db, cut);
+export async function listFeaturedProducts(db: Db, limit: number) {
+  const offer = offers(db);
   const featured = await selectCards(db, offer)
     .where(and(visible(), eq(products.featured, true)))
     .orderBy(asc(products.name), asc(products.id))
@@ -151,10 +152,9 @@ export async function listFeaturedProducts(db: Db, cut: CutRules, limit: number)
 export async function listRelatedProducts(
   db: Db,
   product: { id: number; categoryId: number },
-  cut: CutRules,
   limit = 4,
 ) {
-  const offer = offers(db, cut);
+  const offer = offers(db);
   const rows = await selectCards(db, offer)
     .where(and(visible(), eq(products.categoryId, product.categoryId), ne(products.id, product.id)))
     .orderBy(desc(products.featured), asc(products.name), asc(products.id))
@@ -212,11 +212,11 @@ export async function getProductBySlug(db: Db, slug: string) {
         id: productVariants.id,
         sku: productVariants.sku,
         optionValues: productVariants.optionValues,
-        pricePerMeterCents: productVariants.pricePerMeterCents,
+        priceCents: productVariants.priceCents,
         description: productVariants.description,
         specs: productVariants.specs,
-        availableCm: variantAvailability.availableCm,
-        largestPieceCm: variantAvailability.largestPieceCm,
+        available: variantAvailability.available,
+        largestLot: variantAvailability.largestLot,
       })
       .from(productVariants)
       .innerJoin(variantAvailability, eq(variantAvailability.variantId, productVariants.id))

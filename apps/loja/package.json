@@ -27,6 +27,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "store:configure": "tsx scripts/configure-store.ts",
-    "product:images": "tsx scripts/product-images.ts"
+    "product:images": "tsx scripts/product-images.ts",
+    "stock": "tsx scripts/stock.ts"
   }
 }

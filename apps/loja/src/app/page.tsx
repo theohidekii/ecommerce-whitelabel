@@ -7,7 +7,7 @@ import { getStoreConfig } from "@/lib/store-config";
 export default async function HomePage() {
   const store = await getStoreConfig();
   const db = getDb();
-  const [categories, products] = await Promise.all([listCategories(db), listFeaturedProducts(db, store.cut, 3)]);
+  const [categories, products] = await Promise.all([listCategories(db), listFeaturedProducts(db, 3)]);
 
   return (
     <div className="space-y-10">

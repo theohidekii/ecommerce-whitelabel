@@ -1,9 +1,9 @@
 import {
-  cutRules,
-  formatLength,
   formatMoney,
+  formatQuantity,
   inheritSpecs,
   inheritText,
+  isAvailable,
   variantPriceCents,
   type SearchParams,
 } from "@skale/core";
@@ -15,7 +15,6 @@ import { ProductGrid } from "@/components/product-grid";
 import { ProductImage } from "@/components/product-image";
 import { getProduct } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
-import { getStoreConfig } from "@/lib/store-config";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<SearchParams> };
 
@@ -31,11 +30,13 @@ const chip = "rounded-md border px-3 py-2 text-sm";
 export default async function ProductPage({ params, searchParams }: Props) {
   const product = await getProduct((await params).slug);
   if (!product) notFound();
-  const store = await getStoreConfig();
   const query = await searchParams;
 
-  const cut = cutRules(product, store.cut);
-  const available = (variant: { largestPieceCm: number }) => variant.largestPieceCm >= cut.minCm;
+  const unit = { symbol: product.unitSymbol, scale: product.unitScale };
+  const quantity = (value: number) => formatQuantity(value, unit);
+  const available = (stock: { available: number; largestLot: number }) => isAvailable(stock, product);
+  // Só mostra a regra quando ela restringe algo além do menor valor possível.
+  const hasRules = product.minQuantity > 1 || product.quantityStep > 1;
   const variant =
     product.variants.find((v) => String(v.id) === query.variante) ??
     product.variants.find(available) ??
@@ -48,18 +49,15 @@ export default async function ProductPage({ params, searchParams }: Props) {
     images.find((image) => String(image.id) === query.foto) ?? images.find((image) => image.isCover) ?? images[0];
 
   const price = variantPriceCents(variant, product);
-  const compareAt = product.compareAtPricePerMeterCents;
+  const compareAt = product.compareAtPriceCents;
   const description = inheritText(variant.description, product.description);
   const attributes = [
-    ["Composição", product.composition],
-    ["Largura do rolo", formatLength(product.boltWidthCm)],
-    ["Gramatura", product.grammageGsm && `${product.grammageGsm} g/m²`],
     ["Marca", product.brand],
     ["Código", variant.sku],
     ...Object.entries(inheritSpecs(variant.specs, product.specs)),
   ].filter((row): row is [string, string] => typeof row[1] === "string" && row[1] !== "");
 
-  const related = await listRelatedProducts(getDb(), product, store.cut);
+  const related = await listRelatedProducts(getDb(), product);
   const href = (variantId: number, imageId?: number) =>
     `/produto/${product.slug}?variante=${variantId}${imageId ? `&foto=${imageId}` : ""}`;
 
@@ -107,7 +105,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
               <s className="mr-3 text-muted-foreground">{formatMoney(compareAt)}</s>
             )}
             <strong className="text-3xl">{formatMoney(price)}</strong>
-            <span className="text-muted-foreground"> por metro</span>
+            <span className="text-muted-foreground"> por {product.unitSymbol}</span>
           </p>
 
           {product.options.length > 0 && (
@@ -133,15 +131,17 @@ export default async function ProductPage({ params, searchParams }: Props) {
           <div className="space-y-1 rounded-md bg-muted p-4 text-sm">
             {available(variant) ? (
               <>
-                <p className="font-medium">Disponível: {formatLength(variant.availableCm)}</p>
-                <p>Maior peça contínua: {formatLength(variant.largestPieceCm)}</p>
+                <p className="font-medium">Disponível: {quantity(variant.available)}</p>
+                {product.singleLot && <p>Máximo em uma peça: {quantity(variant.largestLot)}</p>}
               </>
             ) : (
               <p className="font-medium">Indisponível no momento</p>
             )}
-            <p>
-              Corte mínimo de {formatLength(cut.minCm)}, em passos de {formatLength(cut.stepCm)}.
-            </p>
+            {hasRules && (
+              <p>
+                Pedido mínimo de {quantity(product.minQuantity)}, em passos de {quantity(product.quantityStep)}.
+              </p>
+            )}
           </div>
 
           <dl className="divide-y divide-border border-y border-border text-sm">

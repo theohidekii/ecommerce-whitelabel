@@ -14,18 +14,18 @@ const rejects = (constraint: string, text: string, values: unknown[] = []) =>
   expect(db.pool.query(text, values)).rejects.toMatchObject({ constraint });
 
 const availability = (unit: string) =>
-  one<{ balance_cm: number; reserved_cm: number; available_cm: number }>(
+  one<{ balance: number; reserved: number; available: number }>(
     db.pool,
-    "SELECT balance_cm, reserved_cm, available_cm FROM stock_unit_availability WHERE stock_unit_id = $1",
+    "SELECT balance, reserved, available FROM stock_unit_availability WHERE stock_unit_id = $1",
     [unit],
   );
 
 describe("catálogo", () => {
   it("rejeita preço zero", () =>
-    rejects("products_price_positive", "UPDATE products SET price_per_meter_cents = 0"));
+    rejects("products_price_positive", "UPDATE products SET price_cents = 0"));
 
   it("rejeita preço 'de' menor que o atual", () =>
-    rejects("products_compare_at_above_price", "UPDATE products SET compare_at_price_per_meter_cents = 1"));
+    rejects("products_compare_at_above_price", "UPDATE products SET compare_at_price_cents = 1"));
 
   it("não liga a variante de um produto à imagem de outro", async () => {
     const image = await one<{ id: string; product_id: string }>(
@@ -102,7 +102,7 @@ describe("usuários, cupons e pedidos", () => {
 
 describe("estoque", () => {
   it("não aceita UPDATE, DELETE nem TRUNCATE no ledger", async () => {
-    await rejects("stock_ledger_append_only", "UPDATE stock_ledger SET length_cm = 1");
+    await rejects("stock_ledger_append_only", "UPDATE stock_ledger SET quantity = 1");
     await rejects("stock_ledger_append_only", "DELETE FROM stock_ledger");
     await rejects("stock_ledger_append_only", "TRUNCATE stock_ledger");
   });
@@ -116,7 +116,7 @@ describe("estoque", () => {
     const roll = await createRoll(db.pool, 500);
     await rejects(
       "stock_ledger_sign_matches_type",
-      "INSERT INTO stock_ledger (stock_unit_id, entry_type, length_cm) VALUES ($1, 'sale', 10)",
+      "INSERT INTO stock_ledger (stock_unit_id, entry_type, quantity) VALUES ($1, 'sale', 10)",
       [roll],
     );
   });
@@ -130,7 +130,7 @@ describe("estoque", () => {
     const roll = await createRoll(db.pool, 300);
     await db.pool.query(reserveSql, [roll, await createOrderItem(db.pool), 200]);
     await rejects("stock_insufficient", reserveSql, [roll, await createOrderItem(db.pool), 101]);
-    expect(await availability(roll)).toEqual({ balance_cm: 300, reserved_cm: 200, available_cm: 100 });
+    expect(await availability(roll)).toEqual({ balance: 300, reserved: 200, available: 100 });
   });
 
   it("não vende o que está reservado para outro pedido", async () => {
@@ -151,7 +151,7 @@ describe("estoque", () => {
     await db.pool.query(saleSql, [roll, -100, id]);
     await rejects("stock_ledger_reservation_entry_unique", saleSql, [roll, -100, id]);
     await db.pool.query("UPDATE reservations SET status = 'consumed' WHERE id = $1", [id]);
-    expect(await availability(roll)).toEqual({ balance_cm: 400, reserved_cm: 0, available_cm: 400 });
+    expect(await availability(roll)).toEqual({ balance: 400, reserved: 0, available: 400 });
   });
 
   it("não reativa reserva encerrada", async () => {
@@ -165,12 +165,12 @@ describe("estoque", () => {
     const roll = await createRoll(db.pool, 100);
     const { id } = await one<{ id: string }>(
       db.pool,
-      `INSERT INTO reservations (stock_unit_id, order_item_id, length_cm, expires_at)
+      `INSERT INTO reservations (stock_unit_id, order_item_id, quantity, expires_at)
        VALUES ($1, $2, 100, clock_timestamp() + interval '200 milliseconds') RETURNING id`,
       [roll, await createOrderItem(db.pool)],
     );
     await db.pool.query("SELECT pg_sleep(0.3)");
-    expect((await availability(roll)).available_cm).toBe(100);
+    expect((await availability(roll)).available).toBe(100);
     await db.pool.query(reserveSql, [roll, await createOrderItem(db.pool), 100]);
 
     await db.pool.query("SELECT release_expired_reservations()");
@@ -183,10 +183,10 @@ describe("estoque", () => {
   it("informa a maior peça contínua por variante", async () => {
     const row = await one(
       db.pool,
-      `SELECT a.available_cm, a.largest_piece_cm FROM variant_availability a
+      `SELECT a.available, a.largest_lot FROM variant_availability a
        JOIN product_variants v ON v.id = a.variant_id WHERE v.sku = 'LMI-AREIA'`,
     );
-    expect(row).toEqual({ available_cm: 4300, largest_piece_cm: 3500 });
+    expect(row).toEqual({ available: 4300, largest_lot: 3500 });
   });
 });
 

@@ -5,22 +5,15 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1795656922772,
+      "when": 1795714100374,
       "tag": "0000_init",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1795656925458,
+      "when": 1795714110618,
       "tag": "0001_rules",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1795711516812,
-      "tag": "0002_card_surcharge",
       "breakpoints": true
     }
   ]

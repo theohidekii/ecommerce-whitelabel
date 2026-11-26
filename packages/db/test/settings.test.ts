@@ -19,7 +19,7 @@ describe("store_settings", () => {
   it("grava, atualiza sem apagar as outras chaves e lê", async () => {
     await saveStoreSettings(client, [
       { key: "store.name", value: "A" },
-      { key: "cut.min_cm", value: 50 },
+      { key: "checkout.reservation_ttl_minutes", value: 50 },
     ]);
     await saveStoreSettings(client, [
       { key: "store.name", value: "B" },
@@ -28,7 +28,7 @@ describe("store_settings", () => {
     const rows = await listStoreSettings(client);
     expect(Object.fromEntries(rows.map((r) => [r.key, r.value]))).toEqual({
       "store.name": "B",
-      "cut.min_cm": 50,
+      "checkout.reservation_ttl_minutes": 50,
       "theme.colors": { primary: "#000000" },
     });
   });

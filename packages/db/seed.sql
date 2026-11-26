@@ -4,8 +4,8 @@ BEGIN;
 
 INSERT INTO store_settings (key, value) VALUES
   ('store.name', '"Loja Demo"'),
-  ('cut.min_cm', '50'),
-  ('cut.step_cm', '10'),
+  -- Loja de teste vende por metro, com estoque em centímetros.
+  ('stock.unit', '{"symbol":"m","scale":100,"min":50,"step":10,"singleLot":true}'),
   ('pricing.pix_discount_bps', '0'),
   ('pricing.card_surcharge_bps', '0'),
   ('checkout.reservation_ttl_minutes', '30');
@@ -17,13 +17,14 @@ INSERT INTO categories (name, slug, position) VALUES
 
 INSERT INTO products (
   category_id, name, slug, short_description, description,
-  price_per_meter_cents, compare_at_price_per_meter_cents,
-  composition, grammage_gsm, bolt_width_cm,
-  weight_grams_per_meter, package_length_cm, package_width_cm, package_height_mm_per_meter,
+  price_cents, compare_at_price_cents,
+  specs,
+  weight_grams_per_unit, package_length_cm, package_width_cm, package_height_mm_per_unit,
   featured
 )
 SELECT c.id, p.name, p.slug, p.short_description, p.short_description,
-       p.price, p.compare_at, p.composition, p.gsm, p.width,
+       p.price, p.compare_at,
+       jsonb_build_object('Composição', p.composition, 'Gramatura', p.gsm || ' g/m²', 'Largura', p.width || ' cm'),
        p.weight, 35, 25, p.height, p.featured
 FROM (VALUES
   ('algodao', 'Tricoline Lisa',        'tricoline-lisa',        'Tricoline de algodão para camisaria e patchwork', 2490, NULL::int, '100% algodão',               120, 150, 180, 8,  true),
@@ -63,7 +64,7 @@ FROM (VALUES
 JOIN products p ON p.slug = v.slug;
 
 -- Dois rolos por produto. A entrada de estoque é uma linha no ledger.
-WITH rolls(sku, code, dye_lot, length_cm) AS (VALUES
+WITH rolls(sku, code, lot_code, quantity) AS (VALUES
   ('TRI-AZUL', 'R-0001', 'B2301', 5000),
   ('TRI-BRANCO', 'R-0002', 'B2302', 4000),
   ('SAR-CAQUI', 'R-0003', 'B1180', 3000),
@@ -76,12 +77,12 @@ WITH rolls(sku, code, dye_lot, length_cm) AS (VALUES
   ('MMP-PRETO', 'R-0010', 'M7715', 6000)
 ),
 inserted AS (
-  INSERT INTO stock_units (variant_id, code, dye_lot)
-  SELECT v.id, r.code, r.dye_lot FROM rolls r JOIN product_variants v ON v.sku = r.sku
+  INSERT INTO stock_units (variant_id, code, lot_code)
+  SELECT v.id, r.code, r.lot_code FROM rolls r JOIN product_variants v ON v.sku = r.sku
   RETURNING id, code
 )
-INSERT INTO stock_ledger (stock_unit_id, entry_type, length_cm, reason)
-SELECT i.id, 'receipt', r.length_cm, 'Carga inicial de teste'
+INSERT INTO stock_ledger (stock_unit_id, entry_type, quantity, reason)
+SELECT i.id, 'receipt', r.quantity, 'Carga inicial de teste'
 FROM inserted i JOIN rolls r ON r.code = i.code;
 
 INSERT INTO coupons (code, type, percent_bps, min_order_cents, usage_limit)

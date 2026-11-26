@@ -18,9 +18,11 @@ INSERT INTO store_settings (key, value) VALUES
   ('pricing.pix_discount_bps', '0'),
   ('pricing.card_surcharge_bps', '0'),
 
-  -- Corte, em centímetros (ex.: mínimo 50, passo 10)
-  ('cut.min_cm', '1'),
-  ('cut.step_cm', '1'),
+  -- Unidade padrão dos produtos novos. ESCOLHA a do cliente antes de cadastrar produtos.
+  --   por unidade: {"symbol":"un","scale":1,"min":1,"step":1,"singleLot":false}
+  --   por metro:   {"symbol":"m","scale":100,"min":50,"step":10,"singleLot":true}
+  --   por quilo:   {"symbol":"kg","scale":1000,"min":100,"step":100,"singleLot":false}
+  ('stock.unit', '{"symbol":"un","scale":1,"min":1,"step":1,"singleLot":false}'),
 
   ('checkout.reservation_ttl_minutes', '30');
 

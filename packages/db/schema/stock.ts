@@ -8,15 +8,15 @@ import { users } from "./users";
 export const stockEntryType = pgEnum("stock_entry_type", ["receipt", "sale", "return", "adjustment", "loss"]);
 export const reservationStatus = pgEnum("reservation_status", ["active", "consumed", "released", "expired"]);
 
-/** Rolo ou peça física. Não tem coluna de saldo: o saldo é a soma do ledger. */
+/** Lote físico (caixa, rolo, remessa). Não tem coluna de saldo: o saldo é a soma do ledger. */
 export const stockUnits = pgTable(
   "stock_units",
   {
     id: id(),
     variantId: ref().notNull().references(() => productVariants.id, { onDelete: "restrict" }),
     code: text().notNull().unique(),
-    /** Lote de tingimento ("banho"). */
-    dyeLot: text().notNull(),
+    /** Identificação do lote do fornecedor, se houver. */
+    lotCode: text(),
     location: text(),
     notes: text(),
     /** false = bloqueado para venda (defeito, conferência). */
@@ -24,7 +24,7 @@ export const stockUnits = pgTable(
     receivedAt: instant().notNull().defaultNow(),
     ...timestamps,
   },
-  (t) => [index("stock_units_variant_dye_lot_idx").on(t.variantId, t.dyeLot)],
+  (t) => [index("stock_units_variant_lot_code_idx").on(t.variantId, t.lotCode)],
 );
 
 export const reservations = pgTable(
@@ -33,7 +33,7 @@ export const reservations = pgTable(
     id: id(),
     stockUnitId: ref().notNull().references(() => stockUnits.id, { onDelete: "restrict" }),
     orderItemId: ref().notNull().references(() => orderItems.id, { onDelete: "cascade" }),
-    lengthCm: integer("length_cm").notNull(),
+    quantity: integer().notNull(),
     status: reservationStatus().notNull().default("active"),
     expiresAt: instant().notNull(),
     closedAt: instant(),
@@ -46,7 +46,7 @@ export const reservations = pgTable(
     uniqueIndex("reservations_one_active_per_item_unit")
       .on(t.orderItemId, t.stockUnitId)
       .where(sql`${t.status} = 'active'`),
-    check("reservations_length_positive", sql`${t.lengthCm} > 0`),
+    check("reservations_quantity_positive", sql`${t.quantity} > 0`),
   ],
 );
 
@@ -58,7 +58,7 @@ export const stockLedger = pgTable(
     stockUnitId: ref().notNull().references(() => stockUnits.id, { onDelete: "restrict" }),
     entryType: stockEntryType().notNull(),
     /** Com sinal: entrada positiva, saída negativa. */
-    lengthCm: integer("length_cm").notNull(),
+    quantity: integer().notNull(),
     orderItemId: ref().references(() => orderItems.id, { onDelete: "restrict" }),
     reservationId: ref().references(() => reservations.id, { onDelete: "restrict" }),
     reason: text(),
@@ -74,9 +74,9 @@ export const stockLedger = pgTable(
       .where(sql`${t.reservationId} IS NOT NULL`),
     check(
       "stock_ledger_sign_matches_type",
-      sql`(${t.entryType} IN ('receipt', 'return') AND ${t.lengthCm} > 0)
-        OR (${t.entryType} IN ('sale', 'loss') AND ${t.lengthCm} < 0)
-        OR (${t.entryType} = 'adjustment' AND ${t.lengthCm} <> 0)`,
+      sql`(${t.entryType} IN ('receipt', 'return') AND ${t.quantity} > 0)
+        OR (${t.entryType} IN ('sale', 'loss') AND ${t.quantity} < 0)
+        OR (${t.entryType} = 'adjustment' AND ${t.quantity} <> 0)`,
     ),
   ],
 );

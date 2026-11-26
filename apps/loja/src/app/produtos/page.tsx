@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ProductGrid } from "@/components/product-grid";
 import { catalogHref } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
-import { getStoreConfig } from "@/lib/store-config";
 
 export const metadata: Metadata = { title: "Produtos" };
 
@@ -22,9 +21,8 @@ const field = "w-full rounded-md border border-border bg-background px-3 py-2";
 
 export default async function ProductsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const query = parseCatalogQuery(await searchParams);
-  const store = await getStoreConfig();
   const db = getDb();
-  const [categories, result] = await Promise.all([listCategories(db), searchProducts(db, query, store.cut)]);
+  const [categories, result] = await Promise.all([listCategories(db), searchProducts(db, query)]);
 
   const priceValue = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
   const toggles = [
@@ -68,7 +66,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </fieldset>
 
           <fieldset>
-            <legend className="text-sm font-medium">Preço por metro (R$)</legend>
+            <legend className="text-sm font-medium">Preço (R$)</legend>
             <div className="mt-1 flex gap-2">
               <input
                 type="number"

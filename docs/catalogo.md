@@ -8,8 +8,8 @@ Referência: `Produto`, `Categoria`, `ProdutoImagem`, `ProdutoVariante`, `SiteCo
 - Listagem (`/produtos`): categorias (uma ou várias), busca por nome, faixa de preço, promoção,
   disponíveis, destaques, ordenação e 12 por página.
 - Início: destaques; sem nenhum, os mais novos.
-- Página do produto (`/produto/[slug]`): fotos, variantes, preço por metro, disponibilidade, regra
-  de corte, largura, composição, gramatura, descrição e produtos da mesma categoria.
+- Página do produto (`/produto/[slug]`): fotos, variantes, preço por unidade de venda, disponibilidade,
+  quantidade mínima, ficha técnica, descrição e produtos da mesma categoria.
 - Variante herda preço, descrição e especificações do produto quando não tem os próprios.
 - Imagens no R2: envio, ordem, capa e remoção (`packages/db/src/catalog.ts`).
 
@@ -18,7 +18,7 @@ Referência: `Produto`, `Categoria`, `ProdutoImagem`, `ProdutoVariante`, `SiteCo
 | jfxtech | Aqui | Por quê |
 |---|---|---|
 | Filtro e ordem pelo preço do produto | Menor preço entre as variantes ativas | O cliente vê o preço que pode pagar. |
-| "Em estoque" = `estoque > 0` | Existe uma peça contínua do tamanho do corte mínimo | Estoque é por metro e por rolo. |
+| "Em estoque" = `estoque > 0` | Há estoque para a quantidade mínima (com lote único, em um só lote) | Estoque é por lote, em qualquer unidade. |
 | Promoção = marcador + percentual | Há preço "de" maior que o atual | Um dado só. |
 | Busca sensível a acento | "algodao" acha "Algodão"; `%` e `_` são texto comum | Correção. |
 | Produto ativo sempre aparece | Precisa de categoria ativa e variante ativa | Senão não dá para comprar. |

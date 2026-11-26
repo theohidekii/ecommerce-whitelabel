@@ -18,7 +18,7 @@ export function ProductGrid({ products }: { products: ProductCard[] }) {
               )}
               {product.variesByVariant && <span className="text-sm text-muted-foreground">a partir de </span>}
               <strong>{formatMoney(product.priceCents)}</strong>
-              <span className="text-sm text-muted-foreground"> /m</span>
+              <span className="text-sm text-muted-foreground"> /{product.unitSymbol}</span>
             </p>
             {!product.inStock && <p className="text-sm text-muted-foreground">Indisponível no momento</p>}
           </Link>
