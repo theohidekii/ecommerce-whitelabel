@@ -5,6 +5,7 @@ import { ActionForm } from "@/components/action-form";
 import { Field } from "@/components/inputs";
 import { field, primaryButton, secondaryButton } from "@/components/ui";
 import type { getUser } from "@/lib/auth";
+import { carrierServices, serviceLabel } from "@/lib/carriers";
 import { getDb } from "@/lib/db";
 import { getStoreConfig } from "@/lib/store-config";
 import { returnStatusLabels } from "../../../pedido/[token]/after-sales";
@@ -33,6 +34,7 @@ export async function AdminAfterSales({ order, user }: Props) {
   ]);
   const hidden = <input type="hidden" name="orderId" value={order.id} />;
   const services = store.shipping.services;
+  const catalog = await carrierServices();
   // O serviço que o cliente escolheu no checkout já vem marcado.
   const chosen = /^carrier:(\d+)$/.exec((order.shippingQuote as { id?: string } | null)?.id ?? "")?.[1];
   const configured = !!process.env.MELHORENVIO_TOKEN && !!store.sender;
@@ -68,16 +70,16 @@ export async function AdminAfterSales({ order, user }: Props) {
         ) : !configured ? (
           <p>Para usar, defina o token do Melhor Envio e o remetente em Configurações.</p>
         ) : services.length === 0 ? (
-          <p>Informe os códigos de serviço em "services", na configuração de frete.</p>
+          <p>Marque ao menos um serviço em Transportadoras.</p>
         ) : (
           <ActionForm action={shipmentAction} className="flex flex-wrap items-end gap-3">
             {hidden}
             <label className="space-y-1">
-              <span className="block font-medium">Serviço (código)</span>
+              <span className="block font-medium">Serviço</span>
               <select name="service" defaultValue={chosen && services.includes(chosen) ? chosen : services[0]} className={field}>
                 {services.map((service) => (
                   <option key={service} value={service}>
-                    {service === "1" ? "1 (PAC)" : service === "2" ? "2 (SEDEX)" : service}
+                    {serviceLabel(service, catalog)}
                   </option>
                 ))}
               </select>

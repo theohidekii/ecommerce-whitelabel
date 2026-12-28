@@ -11,7 +11,60 @@ const service = z.object({
   custom_price: z.coerce.number().nonnegative().optional(),
   delivery_time: z.coerce.number().optional(),
   error: z.unknown().optional(),
+  company: z.object({ name: z.string() }).optional(),
 });
+
+const catalogEntry = z.object({
+  id: z.coerce.string(),
+  name: z.string(),
+  status: z.string(),
+  requirements: z.array(z.string()).default([]),
+  company: z.object({ name: z.string() }),
+});
+
+export type CarrierService = {
+  id: string;
+  name: string;
+  company: string;
+  needsInvoice: boolean;
+  needsAgency: boolean;
+};
+
+/** Transportadoras que só geram etiqueta com a agência de postagem informada (a loja não envia). */
+const AGENCY = /latam|azul|buslog/i;
+
+/** Serviços oferecidos hoje. A lista é pública, sem token. Nulo se não vier. */
+export async function listMelhorEnvioServices(
+  options: { baseUrl?: string | undefined; send?: Send } = {},
+): Promise<CarrierService[] | null> {
+  try {
+    const base = (options.baseUrl || PRODUCTION).replace(/\/+$/, "");
+    const response = await (options.send ?? defaultSend)(
+      new Request(`${base}/api/v2/me/shipment/services`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+    const body: unknown = response.ok ? await response.json() : null;
+    if (!Array.isArray(body)) return null;
+    return body.flatMap((entry): CarrierService[] => {
+      const parsed = catalogEntry.safeParse(entry);
+      if (!parsed.success || parsed.data.status !== "available") return [];
+      const { id, name, company, requirements } = parsed.data;
+      return [
+        {
+          id,
+          name,
+          company: company.name,
+          needsInvoice: requirements.includes("invoice"),
+          needsAgency: AGENCY.test(company.name),
+        },
+      ];
+    });
+  } catch {
+    return null;
+  }
+}
 
 /** Cotação no Melhor Envio. `userAgent` precisa identificar a loja e um e-mail. */
 export function createMelhorEnvio(
@@ -58,13 +111,14 @@ export function createMelhorEnvio(
     return body.flatMap((entry): ShippingQuote[] => {
       const parsed = service.safeParse(entry);
       if (!parsed.success || parsed.data.error) return [];
-      const { id, name, price, custom_price: custom, delivery_time: days } = parsed.data;
+      const { id, name, price, custom_price: custom, delivery_time: days, company } = parsed.data;
       const value = custom ?? price;
       if (value === undefined) return [];
       return [
         {
           id: `carrier:${id}`,
-          name: name ?? `Serviço ${id}`,
+          // ".Package" sozinho não diz nada ao cliente.
+          name: [company?.name, name ?? `Serviço ${id}`].filter(Boolean).join(" "),
           description: days ? `Entrega em até ${days} dias úteis` : "Prazo a calcular",
           cents: Math.round(value * 100),
         },

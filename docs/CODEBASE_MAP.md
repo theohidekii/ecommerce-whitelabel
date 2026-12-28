@@ -107,6 +107,10 @@ Ordem das travas: pedido primeiro, depois os lotes em ordem de id (`lockOrder` e
 
 `db/src/reports.ts` (relatórios e exportação de pedidos), `db/src/import.ts` (planilha do catálogo), `core/src/csv.ts`, `core/src/totp.ts` e a parte de segundo fator em `db/src/auth.ts`.
 
+## Transportadoras
+
+`integracoes/src/melhor-envio.ts` (cotação e lista de serviços), `lib/carriers.ts` (cache), `app/admin/transportadoras` (grava `shipping.config.services`).
+
 ## Convenções
 
 - Dinheiro em centavos inteiros, taxas em pontos-base, quantidades inteiras na unidade de estoque (`unit_scale`).

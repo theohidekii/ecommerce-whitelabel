@@ -18,6 +18,7 @@ const sections: { href: string; label: string; area: Area }[] = [
   { href: "/admin/categorias", label: "Categorias", area: "catalog" },
   { href: "/admin/cupons", label: "Cupons", area: "coupons" },
   { href: "/admin/vitrine", label: "Vitrine", area: "settings" },
+  { href: "/admin/transportadoras", label: "Transportadoras", area: "settings" },
   { href: "/admin/configuracoes", label: "Configurações", area: "settings" },
   { href: "/admin/usuarios", label: "Equipe", area: "users" },
 ];

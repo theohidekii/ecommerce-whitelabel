@@ -350,6 +350,12 @@ A chave `shipping.config` (editável no painel):
 
 O pacote é calculado pelos dados de frete de cada produto (peso e altura somados pela quantidade).
 
+### Transportadoras
+
+Em **Painel → Transportadoras** (administradores) marque os serviços do Melhor Envio que a loja
+oferece: Correios, Jadlog, Azul, LATAM, Loggi e outros. A lista vem do Melhor Envio. Azul, LATAM e
+Buslog pedem a agência de postagem para a etiqueta, que a loja ainda não envia: gere pelo site deles.
+
 ## Pagamento
 
 1. No painel do Mercado Pago do cliente, pegue o **Access Token** e a **Public Key**.
