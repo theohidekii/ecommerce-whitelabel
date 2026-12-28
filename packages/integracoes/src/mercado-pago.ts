@@ -83,6 +83,24 @@ export function createMercadoPago(accessToken: string, send: Send = defaultSend,
   };
 
   return {
+    /** Devolve o dinheiro; sem `amountCents`, o pagamento inteiro. */
+    async refundPayment(id: string, amountCents: number | null, idempotencyKey: string) {
+      const response = await send(
+        new Request(`${api}${paymentPath(id)}/refunds`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${accessToken}`,
+            accept: "application/json",
+            "content-type": "application/json",
+            "x-idempotency-key": idempotencyKey,
+          },
+          body: JSON.stringify(amountCents === null ? {} : { amount: amountCents / 100 }),
+          signal: AbortSignal.timeout(15_000),
+        }),
+      );
+      if (!response.ok) throw new Error(`Mercado Pago respondeu HTTP ${response.status} ao reembolsar`);
+      return z.object({ id: z.coerce.string(), status: z.string() }).parse(await response.json());
+    },
     createPayment(input: NewPayment, idempotencyKey: string) {
       const [firstName = "", ...rest] = input.payer.name.trim().split(/\s+/);
       const body = {

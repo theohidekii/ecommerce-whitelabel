@@ -103,3 +103,61 @@ export function buildAccountEmail(account: { name: string; existing: boolean }, 
     html: `${paragraphs.join("")}<p>${escapeHtml(store.name)}</p>`,
   };
 }
+
+/** Aviso de que um produto pedido voltou ao estoque. */
+export function buildStockEmail(product: { name: string }, store: { name: string }, link: string) {
+  const lines = [
+    "Olá.",
+    `O produto "${product.name}" voltou a ter estoque.`,
+    "Você recebeu este aviso porque pediu para ser avisado. Não vamos enviar outro.",
+  ];
+  const paragraphs = lines.map((line) => `<p>${escapeHtml(line)}</p>`);
+  paragraphs.push(`<p><a href="${escapeHtml(link)}">Ver o produto</a></p>`);
+  return {
+    subject: `${store.name}: ${product.name} voltou`,
+    text: [...lines, `Ver o produto: ${link}`, store.name].join("\n\n"),
+    html: `${paragraphs.join("")}<p>${escapeHtml(store.name)}</p>`,
+  };
+}
+
+const simpleEmail = (subject: string, lines: string[], links: { label: string; url: string }[], store: string) => ({
+  subject: `${store}: ${subject}`,
+  text: [...lines, ...links.map((link) => `${link.label}: ${link.url}`), store].join("\n\n"),
+  html: [
+    ...lines.map((line) => `<p>${escapeHtml(line)}</p>`),
+    ...links.map((link) => `<p><a href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a></p>`),
+    `<p>${escapeHtml(store)}</p>`,
+  ].join(""),
+});
+
+/** "Reenviar o link do meu pedido". */
+export function buildOrderLinksEmail(orders: { id: number; link: string }[], store: { name: string }) {
+  return simpleEmail(
+    "os seus pedidos",
+    ["Olá.", "Recebemos um pedido para reenviar o acesso aos seus pedidos. Se não foi você, ignore este e-mail."],
+    orders.map((order) => ({ label: `Pedido #${order.id}`, url: order.link })),
+    store.name,
+  );
+}
+
+const returnTexts = {
+  requested: "Recebemos a sua solicitação e vamos responder em breve.",
+  approved: "A sua solicitação foi aprovada.",
+  rejected: "A sua solicitação não foi aprovada.",
+  received: "Recebemos o produto devolvido.",
+  finished: "A sua solicitação foi concluída.",
+};
+
+/** Andamento de uma troca ou devolução. */
+export function buildReturnEmail(
+  request: { orderId: number; status: keyof typeof returnTexts; storeNote: string | null },
+  store: { name: string },
+  link: string,
+) {
+  return simpleEmail(
+    `troca ou devolução do pedido #${request.orderId}`,
+    ["Olá.", returnTexts[request.status], ...(request.storeNote ? [`Recado da loja: ${request.storeNote}`] : [])],
+    [{ label: "Ver o pedido", url: link }],
+    store.name,
+  );
+}

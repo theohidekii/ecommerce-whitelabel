@@ -1,6 +1,8 @@
 /** Usuários do painel: senha, bloqueio por tentativas e sessões. */
 import { createHash, randomBytes } from "node:crypto";
 import { passwordProblem, staffPermissions, type Role } from "@skale/core";
+import { decryptSecret, encryptSecret, type SealedSecret } from "@skale/core/credentials";
+import { newTotpSecret, verifyTotp } from "@skale/core/totp";
 import { hashPassword, verifyPassword } from "@skale/core/passwords";
 import { and, asc, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { auditLog, loginAttempts, passwordResetTokens, sessions, users } from "../schema";
@@ -90,7 +92,29 @@ export async function createSession(
   return token;
 }
 
-export type LoginResult = { ok: true; token: string } | { ok: false; reason: "invalid" };
+export type LoginResult = { ok: true; token: string } | { ok: false; reason: "invalid" | "code_required" };
+
+const owner = (userId: number) => ({ provider: "totp", name: String(userId) });
+const openSecret = (sealed: string, key: string, userId: number) =>
+  decryptSecret(JSON.parse(sealed) as SealedSecret, key, owner(userId));
+const normalizeRecovery = (code: string) => code.replace(/[\s-]/g, "").toLowerCase();
+
+/** O que gravar para aceitar este código, ou nulo se ele não vale. */
+function secondFactor(user: typeof users.$inferSelect, code: string, key: string | undefined) {
+  const recovery = hashToken(normalizeRecovery(code));
+  if (user.totpRecovery?.includes(recovery)) {
+    return { totpRecovery: user.totpRecovery.filter((entry) => entry !== recovery) };
+  }
+  if (!key) return null;
+  let step: number | null = null;
+  try {
+    step = verifyTotp(openSecret(user.totpSecret!, key, user.id), code.trim(), new Date(), user.totpLastStep);
+  } catch {
+    // Chave trocada: o segredo não abre. Só um código de recuperação entra.
+    console.error(`Segundo fator do usuário ${user.id}: CREDENTIALS_KEY não abre o segredo guardado`);
+  }
+  return step === null ? null : { totpLastStep: step };
+}
 
 /**
  * Conta a tentativa antes de conferir a senha, no próprio banco: tentativas
@@ -134,6 +158,10 @@ export async function login(
     email: string;
     password: string;
     audience?: Audience;
+    /** Código do aplicativo ou de recuperação, para quem ligou o segundo fator. */
+    code?: string | undefined;
+    /** `CREDENTIALS_KEY`, que abre o segredo guardado. */
+    secretKey?: string | undefined;
     ipAddress?: string | null;
     userAgent?: string | null;
   },
@@ -152,13 +180,32 @@ export async function login(
   const matches = await verifyPassword(input.password, user.passwordHash);
   if (!allowed || !matches) return { ok: false, reason: "invalid" };
 
+  // Só depois da senha certa: antes, pedir o código revelaria quem o usa.
+  let factor: ReturnType<typeof secondFactor> = null;
+  if (user.totpEnabledAt) {
+    if (!input.code?.trim()) return { ok: false, reason: "code_required" };
+    factor = secondFactor(user, input.code, input.secretKey);
+    if (!factor) return { ok: false, reason: "invalid" };
+  }
+
   const token = await db.transaction(async (tx) => {
     // Só abre a sessão se a senha conferida ainda é a atual. A linha fica travada,
     // então uma troca simultânea espera e apaga a sessão criada aqui.
     const [unchanged] = await tx
       .update(users)
-      .set({ failedLoginAttempts: 0, lockedUntil: null })
-      .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+      .set({ failedLoginAttempts: 0, lockedUntil: null, ...factor })
+      // O código só vale uma vez, mesmo em dois logins simultâneos.
+      .where(
+        and(
+          eq(users.id, user.id),
+          eq(users.passwordHash, user.passwordHash),
+          factor && "totpLastStep" in factor
+            ? sql`(${users.totpLastStep} is null or ${users.totpLastStep} < ${factor.totpLastStep})`
+            : factor
+              ? sql`${users.totpRecovery} @> array[${hashToken(normalizeRecovery(input.code!))}]`
+              : undefined,
+        ),
+      )
       .returning({ id: users.id });
     if (!unchanged) return null;
     await tx.delete(loginAttempts).where(and(eq(loginAttempts.userId, user.id), eq(loginAttempts.client, client)));
@@ -218,7 +265,17 @@ export async function resetPassword(db: Db, email: string, password: string) {
   await db.transaction(async (tx) => {
     const [user] = await tx
       .update(users)
-      .set({ passwordHash, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null })
+      // Quem perdeu o celular volta a entrar; o segundo fator é ligado de novo depois.
+      .set({
+        passwordHash,
+        mustChangePassword: true,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        totpSecret: null,
+        totpEnabledAt: null,
+        totpLastStep: null,
+        totpRecovery: null,
+      })
       .where(byEmail(email))
       .returning({ id: users.id });
     if (!user) throw new AuthError("Usuário não encontrado.");
@@ -266,4 +323,52 @@ export async function updateUserAccess(
       data: { role: access.role, permissions },
     });
   });
+}
+
+// ---------------------------------------------------------------- segundo fator
+
+export async function totpEnabled(db: Db, userId: number) {
+  const [user] = await db.select({ at: users.totpEnabledAt }).from(users).where(eq(users.id, userId));
+  return !!user?.at;
+}
+
+/** Sorteia e guarda (cifrado) um segredo ainda sem efeito. Devolve para mostrar na tela. */
+export async function startTotp(db: Db, userId: number, key: string) {
+  const [user] = await db.select().from(users).where(eq(users.id, userId));
+  if (!user || user.totpEnabledAt) throw new AuthError("O segundo fator já está ligado.");
+  // Repetir a tela não troca o segredo que a pessoa já cadastrou no aplicativo.
+  if (user.totpSecret) return openSecret(user.totpSecret, key, userId);
+  const secret = newTotpSecret();
+  await db
+    .update(users)
+    .set({ totpSecret: JSON.stringify(encryptSecret(secret, key, owner(userId))) })
+    .where(eq(users.id, userId));
+  return secret;
+}
+
+/** Liga depois de um código certo e devolve os códigos de recuperação, mostrados uma vez. */
+export async function confirmTotp(db: Db, userId: number, code: string, key: string, keepToken?: string) {
+  const [user] = await db.select().from(users).where(eq(users.id, userId));
+  if (!user?.totpSecret || user.totpEnabledAt) throw new AuthError("Comece a ativação de novo.");
+  const step = verifyTotp(openSecret(user.totpSecret, key, userId), code.trim(), new Date(), null);
+  if (step === null) throw new AuthError("Código incorreto. Confira o relógio do celular.");
+  const recovery = Array.from({ length: 8 }, () => randomBytes(5).toString("hex"));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ totpEnabledAt: new Date(), totpLastStep: step, totpRecovery: recovery.map(hashToken) })
+      .where(eq(users.id, userId));
+    // Quem já estava logado (inclusive um invasor) precisa passar pelo segundo fator.
+    await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashToken(keepToken ?? ""))));
+  });
+  return recovery;
+}
+
+export async function disableTotp(db: Db, userId: number, password: string) {
+  const [user] = await db.select().from(users).where(eq(users.id, userId));
+  if (!user || !(await verifyPassword(password, user.passwordHash))) throw new AuthError("A senha não confere.");
+  await db
+    .update(users)
+    .set({ totpSecret: null, totpEnabledAt: null, totpLastStep: null, totpRecovery: null })
+    .where(eq(users.id, userId));
 }

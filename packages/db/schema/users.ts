@@ -20,6 +20,12 @@ export const users = pgTable(
     mustChangePassword: boolean().notNull().default(false),
     failedLoginAttempts: integer().notNull().default(0),
     lockedUntil: instant(),
+    /** Segundo fator: segredo cifrado; só vale depois de confirmado. */
+    totpSecret: text(),
+    totpEnabledAt: instant(),
+    totpLastStep: integer(),
+    /** Hashes dos códigos de recuperação ainda não usados. */
+    totpRecovery: text().array(),
     emailVerifiedAt: instant(),
     ...timestamps,
   },

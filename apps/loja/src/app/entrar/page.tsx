@@ -21,6 +21,10 @@ export default async function LoginPage() {
           <span className="text-sm font-medium">Senha</span>
           <input name="password" type="password" autoComplete="current-password" required className={field} />
         </label>
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">Código de verificação (se você ligou o segundo fator)</span>
+          <input name="code" autoComplete="one-time-code" maxLength={20} className={field} />
+        </label>
         <button type="submit" className={primaryButton}>
           Entrar
         </button>

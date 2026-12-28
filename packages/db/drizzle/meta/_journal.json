@@ -36,6 +36,48 @@
       "when": 1795734283829,
       "tag": "0004_order_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797394633530,
+      "tag": "0005_stock_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797394637732,
+      "tag": "0006_search_and_alerts_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797396143622,
+      "tag": "0007_aftersales",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797396148040,
+      "tag": "0008_aftersales_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797398049726,
+      "tag": "0009_totp",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798436972788,
+      "tag": "0010_revoke_public",
+      "breakpoints": true
     }
   ]
 }

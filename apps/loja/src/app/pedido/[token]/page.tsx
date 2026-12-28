@@ -7,6 +7,7 @@ import { primaryButton, secondaryButton } from "@/components/ui";
 import { getDb } from "@/lib/db";
 import { generatePixAction, reopenAction, syncAction } from "./actions";
 import { AutoSync } from "./auto-sync";
+import { AfterSales } from "./after-sales";
 import { CardForm } from "./card-form";
 
 // O endereço é a chave de acesso ao pedido: não indexar nem repassar a outros sites.
@@ -159,6 +160,8 @@ export default async function OrderPage({ params }: { params: Promise<{ token: s
           </p>
         </section>
       )}
+
+      <AfterSales token={token} orderId={order.id} status={order.status} />
     </div>
   );
 }

@@ -1,6 +1,9 @@
 "use server";
 
-import { consentCategories, lineTotalCents, parseQuantity } from "@skale/core";
+import { consentCategories, lineTotalCents, normalizeZipCode, parseQuantity } from "@skale/core";
+import type { Estimate } from "@/components/shipping-estimate";
+import { getCurrentCart } from "@/lib/cart";
+import { quoteCart } from "@/lib/shipping";
 import {
   addToCart,
   applyCoupon,
@@ -91,6 +94,15 @@ export async function applyCouponAction(_state: ActionState, form: FormData): Pr
   // Evita que alguém descubra cupons por tentativa.
   if (!(await allowVisitor("coupon", 10, 10))) return { error: TOO_MANY };
   return attempt(async () => applyCoupon(getDb(), await getCartToken(), text(form, "code")));
+}
+
+export async function cartEstimateAction(zip: string): Promise<Estimate> {
+  if (!(await allowVisitor("quote", 30, 5))) return { error: "Muitas consultas. Aguarde alguns minutos." };
+  const zipCode = normalizeZipCode(String(zip));
+  if (!zipCode) return { error: "CEP inválido." };
+  const cart = await getCurrentCart();
+  if (!cart || cart.items.length === 0) return { error: "Seu carrinho está vazio." };
+  return { options: await quoteCart(cart, zipCode, await getStoreConfig()) };
 }
 
 export async function removeCouponAction() {

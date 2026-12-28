@@ -85,7 +85,7 @@ describe("listagem", () => {
       "UPDATE products SET name = 'Algodão Cru' WHERE slug = 'sarja-leve'",
       "UPDATE products SET name = 'Sarja Leve' WHERE slug = 'sarja-leve'",
       async () => {
-        expect(await slugs({ search: "ALGODAO" })).toEqual(["sarja-leve"]);
+        expect(await slugs({ search: "ALGODAO cru" })).toEqual(["sarja-leve"]);
       },
     );
     expect(await slugs({ search: "linho" })).toEqual(["linho-misto", "linho-puro"]);

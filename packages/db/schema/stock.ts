@@ -1,11 +1,23 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgEnum, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, pgEnum, pgTable, text, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { id, instant, ref, timestamps } from "./_shared";
 import { productVariants } from "./catalog";
 import { orderItems } from "./orders";
 import { users } from "./users";
 
 export const stockEntryType = pgEnum("stock_entry_type", ["receipt", "sale", "return", "adjustment", "loss"]);
+/** "Avise-me quando chegar": apagado assim que o aviso entra na fila. */
+export const stockAlerts = pgTable(
+  "stock_alerts",
+  {
+    id: id(),
+    variantId: ref().notNull().references(() => productVariants.id, { onDelete: "cascade" }),
+    email: text().notNull(),
+    ...timestamps,
+  },
+  (t) => [unique("stock_alerts_variant_email_unique").on(t.variantId, t.email), index("stock_alerts_email_idx").on(t.email)],
+);
+
 export const reservationStatus = pgEnum("reservation_status", ["active", "consumed", "released", "expired"]);
 
 /** Lote físico (caixa, rolo, remessa). Não tem coluna de saldo: o saldo é a soma do ledger. */

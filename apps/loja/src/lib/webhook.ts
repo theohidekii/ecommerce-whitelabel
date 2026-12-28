@@ -21,9 +21,31 @@ export type WebhookDeps = {
 
 const MAX_BODY = 64 * 1024;
 
+/** Lê o corpo aos poucos e para ao passar do limite; nulo = grande demais. */
+async function readCapped(request: Request, max: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export async function handleMercadoPagoWebhook(request: Request, deps: WebhookDeps): Promise<Response> {
   const query = new URL(request.url).searchParams;
-  const text = (await request.text()).slice(0, MAX_BODY);
+  const declared = Number(request.headers.get("content-length"));
+  if (declared > MAX_BODY) return new Response(null, { status: 413 });
+  const text = await readCapped(request, MAX_BODY);
+  if (text === null) return new Response(null, { status: 413 });
   let body: { id?: unknown; type?: unknown; action?: unknown; data?: { id?: unknown } } = {};
   try {
     const parsed: unknown = JSON.parse(text);

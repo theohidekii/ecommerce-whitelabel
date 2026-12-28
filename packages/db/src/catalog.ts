@@ -1,14 +1,16 @@
-import type { CatalogQuery, CatalogSort } from "@skale/core";
+import { searchTerms, type CatalogQuery, type CatalogSort } from "@skale/core";
 import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, sql, type SQL } from "drizzle-orm";
 import { integer, pgView } from "drizzle-orm/pg-core";
 import {
   categories,
+  favorites,
   productImages,
   productOptionGroups,
   productOptionValues,
   products,
   productVariantImages,
   productVariants,
+  users,
 } from "../schema";
 import type { Db } from "./client";
 
@@ -88,6 +90,32 @@ export type ProductCard = ReturnType<typeof toCard>;
 const fold = (value: SQL | typeof products.name) =>
   sql`translate(lower(${value}), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
 
+/**
+ * Uma palavra da busca vale se aparece no nome, marca, descrição, categoria ou
+ * código; a partir de quatro letras, também se for parecida com o nome (erro de
+ * digitação).
+ */
+function matches(term: string) {
+  const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+  const haystack = fold(sql`concat_ws(' ', ${products.name}, ${products.brand}, ${products.shortDescription},
+    ${products.description}, ${categories.name})`);
+  return sql`(${haystack} like ${pattern}
+    or exists (select 1 from product_variants v where v.product_id = ${products.id} and v.active
+      and lower(v.sku) like ${pattern})
+    ${term.length >= 4 ? sql`or word_similarity(${term}, ${fold(products.name)}) >= 0.45` : sql``})`;
+}
+
+/** Sugestões enquanto a pessoa digita. */
+export async function suggestProducts(db: Db, text: string) {
+  const search = text.trim().slice(0, 100);
+  if (search.length < 2) return [];
+  const query: CatalogQuery = {
+    search, categories: [], minPriceCents: null, maxPriceCents: null,
+    onSale: false, inStock: false, featured: false, sort: "name", page: 1,
+  };
+  return (await searchProducts(db, query, 6)).items;
+}
+
 function sortOrder(sort: CatalogSort, offer: Offers): SQL[] {
   const bySort: Record<CatalogSort, SQL[]> = {
     name: [],
@@ -102,11 +130,11 @@ function sortOrder(sort: CatalogSort, offer: Offers): SQL[] {
 
 export async function searchProducts(db: Db, query: CatalogQuery, pageSize = CATALOG_PAGE_SIZE) {
   const offer = offers(db);
-  const pattern = query.search === null ? null : `%${query.search.replace(/[\\%_]/g, "\\$&")}%`;
+  const terms = query.search === null ? [] : searchTerms(query.search);
   const where = and(
     visible(),
     query.categories.length > 0 ? inArray(categories.slug, query.categories) : undefined,
-    pattern === null ? undefined : sql`${fold(products.name)} like ${fold(sql`${pattern}::text`)}`,
+    ...terms.map(matches),
     query.minPriceCents === null ? undefined : sql`${offer.minPrice} >= ${query.minPriceCents}`,
     query.maxPriceCents === null ? undefined : sql`${offer.minPrice} <= ${query.maxPriceCents}`,
     query.onSale ? isNotNull(products.compareAtPriceCents) : undefined,
@@ -126,7 +154,13 @@ export async function searchProducts(db: Db, query: CatalogQuery, pageSize = CAT
 
   const rows = await selectCards(db, offer)
     .where(where)
-    .orderBy(...sortOrder(query.sort, offer))
+    // Na busca sem ordem escolhida, o nome mais parecido vem primeiro.
+    .orderBy(
+      ...(terms.length > 0 && query.sort === "name"
+        ? [sql`word_similarity(${terms.join(" ")}, ${fold(products.name)}) desc`]
+        : []),
+      ...sortOrder(query.sort, offer),
+    )
     .limit(pageSize)
     .offset((page - 1) * pageSize);
 
@@ -159,6 +193,51 @@ export async function listRelatedProducts(
     .where(and(visible(), eq(products.categoryId, product.categoryId), ne(products.id, product.id)))
     .orderBy(desc(products.featured), asc(products.name), asc(products.id))
     .limit(limit);
+  return rows.map(toCard);
+}
+
+// ---------------------------------------------------------------- lista de desejos
+
+export const MAX_FAVORITES = 100;
+
+/** Guarda um produto à venda. Repetir não duplica. */
+export function addFavorite(db: Db, userId: number, productId: number): Promise<"added" | "unavailable" | "full"> {
+  return db.transaction(async (tx) => {
+    // Trava a conta: pedidos simultâneos não passam do limite.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+    const [product] = await tx
+      .select({ id: products.id })
+      .from(products)
+      .innerJoin(categories, eq(categories.id, products.categoryId))
+      .where(and(visible(), eq(products.id, productId)));
+    if (!product) return "unavailable";
+    const saved = await tx.select({ productId: favorites.productId }).from(favorites).where(eq(favorites.userId, userId));
+    if (saved.some((entry) => entry.productId === productId)) return "added";
+    if (saved.length >= MAX_FAVORITES) return "full";
+    await tx.insert(favorites).values({ userId, productId });
+    return "added";
+  });
+}
+
+const favoriteOf = (userId: number, productId: number) =>
+  and(eq(favorites.userId, userId), eq(favorites.productId, productId));
+
+export async function removeFavorite(db: Db, userId: number, productId: number) {
+  await db.delete(favorites).where(favoriteOf(userId, productId));
+}
+
+export async function isFavorite(db: Db, userId: number, productId: number) {
+  const found = await db.select({ id: favorites.id }).from(favorites).where(favoriteOf(userId, productId));
+  return found.length > 0;
+}
+
+/** Os desejados que continuam na loja, do mais recente para o mais antigo. */
+export async function listFavoriteProducts(db: Db, userId: number) {
+  const offer = offers(db);
+  const rows = await selectCards(db, offer)
+    .innerJoin(favorites, and(eq(favorites.productId, products.id), eq(favorites.userId, userId)))
+    .where(visible())
+    .orderBy(desc(favorites.id));
   return rows.map(toCard);
 }
 
@@ -341,4 +420,37 @@ export function removeProductImage(db: Db, productId: number, imageId: number) {
 export async function findProductId(db: Db, slug: string) {
   const [row] = await db.select({ id: products.id }).from(products).where(eq(products.slug, slug));
   return row?.id ?? null;
+}
+
+// ---------------------------------------------------------------- vitrine e buscadores
+
+/** Endereços dos produtos à venda, para o mapa do site. */
+export function listSitemapProducts(db: Db) {
+  return db
+    .select({ slug: products.slug, updatedAt: products.updatedAt })
+    .from(products)
+    .innerJoin(categories, eq(categories.id, products.categoryId))
+    .where(visible())
+    .orderBy(asc(products.id))
+    .limit(5000);
+}
+
+/** Uma faixa da página inicial. */
+export async function listShowcase(
+  db: Db,
+  input: { source: "featured" | "newest" | "sale" | "category"; category: string | null; limit: number },
+) {
+  if (input.source === "featured") return listFeaturedProducts(db, input.limit);
+  const query: CatalogQuery = {
+    search: null,
+    categories: input.source === "category" && input.category ? [input.category] : [],
+    minPriceCents: null,
+    maxPriceCents: null,
+    onSale: input.source === "sale",
+    inStock: false,
+    featured: false,
+    sort: input.source === "newest" ? "newest" : "name",
+    page: 1,
+  };
+  return (await searchProducts(db, query, input.limit)).items;
 }

@@ -718,6 +718,132 @@ CREATE TRIGGER login_attempts_set_updated_at BEFORE UPDATE ON login_attempts
 -- ===== migration 0004_order_analytics =====
 ALTER TABLE "orders" ADD COLUMN "analytics_client_id" text;
 
+-- ===== migration 0005_stock_alerts =====
+CREATE TABLE "stock_alerts" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "stock_alerts_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"variant_id" bigint NOT NULL,
+	"email" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "stock_alerts_variant_email_unique" UNIQUE("variant_id","email")
+);
+
+ALTER TABLE "stock_alerts" ADD CONSTRAINT "stock_alerts_variant_id_product_variants_id_fk" FOREIGN KEY ("variant_id") REFERENCES "public"."product_variants"("id") ON DELETE cascade ON UPDATE no action;
+CREATE INDEX "stock_alerts_email_idx" ON "stock_alerts" USING btree ("email");
+
+-- ===== migration 0006_search_and_alerts_rules =====
+-- Busca tolerante a erro de digitação.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TRIGGER stock_alerts_set_updated_at BEFORE UPDATE ON stock_alerts
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ===== migration 0007_aftersales =====
+CREATE TYPE "public"."refund_status" AS ENUM('requested', 'done', 'failed');
+CREATE TYPE "public"."return_kind" AS ENUM('return', 'exchange');
+CREATE TYPE "public"."return_status" AS ENUM('requested', 'approved', 'rejected', 'received', 'finished');
+CREATE TYPE "public"."review_status" AS ENUM('pending', 'approved', 'rejected');
+CREATE TABLE "product_reviews" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "product_reviews_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"product_id" bigint NOT NULL,
+	"order_id" bigint NOT NULL,
+	"author_name" text NOT NULL,
+	"rating" integer NOT NULL,
+	"comment" text,
+	"status" "review_status" DEFAULT 'pending' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "product_reviews_order_product_unique" UNIQUE("order_id","product_id"),
+	CONSTRAINT "product_reviews_rating_range" CHECK ("product_reviews"."rating" BETWEEN 1 AND 5)
+);
+
+CREATE TABLE "refunds" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "refunds_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"order_id" bigint NOT NULL,
+	"payment_id" bigint NOT NULL,
+	"amount_cents" integer NOT NULL,
+	"status" "refund_status" DEFAULT 'requested' NOT NULL,
+	"idempotency_key" uuid NOT NULL,
+	"actor_user_id" bigint,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "refunds_idempotencyKey_unique" UNIQUE("idempotency_key"),
+	CONSTRAINT "refunds_amount_positive" CHECK ("refunds"."amount_cents" > 0)
+);
+
+CREATE TABLE "return_requests" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "return_requests_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"order_id" bigint NOT NULL,
+	"kind" "return_kind" NOT NULL,
+	"reason" text NOT NULL,
+	"status" "return_status" DEFAULT 'requested' NOT NULL,
+	"store_note" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE "shipments" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "shipments_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"order_id" bigint NOT NULL,
+	"service_id" integer NOT NULL,
+	"provider_id" text,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"tracking" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "shipments_orderId_unique" UNIQUE("order_id")
+);
+
+ALTER TABLE "product_reviews" ADD CONSTRAINT "product_reviews_product_id_products_id_fk" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "product_reviews" ADD CONSTRAINT "product_reviews_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "refunds" ADD CONSTRAINT "refunds_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "refunds" ADD CONSTRAINT "refunds_payment_id_payments_id_fk" FOREIGN KEY ("payment_id") REFERENCES "public"."payments"("id") ON DELETE restrict ON UPDATE no action;
+ALTER TABLE "return_requests" ADD CONSTRAINT "return_requests_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "shipments" ADD CONSTRAINT "shipments_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE cascade ON UPDATE no action;
+CREATE INDEX "product_reviews_product_idx" ON "product_reviews" USING btree ("product_id","status");
+CREATE INDEX "refunds_payment_idx" ON "refunds" USING btree ("payment_id");
+CREATE UNIQUE INDEX "return_requests_one_open_per_order" ON "return_requests" USING btree ("order_id") WHERE "return_requests"."status" IN ('requested', 'approved', 'received');
+CREATE INDEX "return_requests_order_idx" ON "return_requests" USING btree ("order_id");
+
+-- ===== migration 0008_aftersales_rules =====
+CREATE TRIGGER product_reviews_set_updated_at BEFORE UPDATE ON product_reviews
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER return_requests_set_updated_at BEFORE UPDATE ON return_requests
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER refunds_set_updated_at BEFORE UPDATE ON refunds
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER shipments_set_updated_at BEFORE UPDATE ON shipments
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ===== migration 0009_totp =====
+ALTER TABLE "users" ADD COLUMN "totp_secret" text;
+ALTER TABLE "users" ADD COLUMN "totp_enabled_at" timestamp with time zone;
+ALTER TABLE "users" ADD COLUMN "totp_last_step" integer;
+ALTER TABLE "users" ADD COLUMN "totp_recovery" text[];
+
+-- ===== migration 0010_revoke_public =====
+-- Defesa em profundidade: se o banco for exposto por API (ex.: Supabase), os papéis
+-- anônimos não leem nada. O papel dono das tabelas, usado pela loja, não é afetado.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+
+DO $$
+DECLARE r text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', r);
+      EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', r);
+      EXECUTE format('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM %I', r);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', r);
+    END IF;
+  END LOOP;
+END $$;
+
 -- ===== controle de migrations =====
 CREATE SCHEMA drizzle;
 CREATE TABLE drizzle.__drizzle_migrations (
@@ -730,7 +856,13 @@ INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES
   ('f15f6c609c1a1826e62c25e0bcb142ca83beedf7e770da044486883766f9e142', 1795714110618),
   ('6e8e298c5c8fd5a74031116065d06b2cd71148ba933b4dcae315e8163b86080d', 1795733102992),
   ('910a723984715831f4fa3b9c06eb84beff9d21f08bd94239a59e696f97e87c4a', 1795733106274),
-  ('029f3e7d187db24459e32f0bf1759a28bd11e7e483225041c6e9b9e651413a78', 1795734283829);
+  ('029f3e7d187db24459e32f0bf1759a28bd11e7e483225041c6e9b9e651413a78', 1795734283829),
+  ('78a720e49e8a706606c5bddc03194424130867858e29369a7e53c8030d454d2c', 1797394633530),
+  ('31c9ac1e47aba1501fa3b61eb9fefa9f33c246628c74c6a07f1d91641e0867f0', 1797394637732),
+  ('de59442cc9e594f3081f5ca42ec0189df7bc2a3ac43bd1c64d9ba6ca69298a0b', 1797396143622),
+  ('6c8a96fd45cb34576826af91cb0d2c27c69d63e77d14dfe345eac4a8b1d41b28', 1797396148040),
+  ('d0dcdaad72cb8ca03e84fe14c05369c8c97f1abcbb57cb772d009a7dd04a5656', 1797398049726),
+  ('0289d98c6119fc404436f93f165c95ed95d02ebeb8dfc5ad820cd3c49b139aee', 1798436972788);
 
 -- ===== fila de jobs (pg-boss) =====
 SET LOCAL lock_timeout = 30000;

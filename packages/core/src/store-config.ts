@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AnalyticsConfig } from "./analytics";
 import { isValidDocument, normalizeDocument } from "./documents";
+import type { InstallmentRule } from "./storefront";
 import { shippingConfigSchema, type ShippingConfig } from "./shipping";
 
 /**
@@ -73,7 +74,56 @@ const holdLimits = z.strictObject({
 export type HoldLimits = z.output<typeof holdLimits>;
 export const defaultHoldLimits: HoldLimits = holdLimits.parse({});
 
+/** Caminho do próprio site ou endereço https. */
+// Sem tabulação ou quebra de linha: o navegador as apaga e "/\t/site" viraria "//site".
+// eslint-disable-next-line no-control-regex
+const linkUrl = z.union([z.string().regex(/^\/(?![/\\])[^\u0000-\u001f\u007f]*$/), z.url({ protocol: /^https$/ })]);
+
+const banner = z.strictObject({
+  image: imageUrl,
+  title: z.string().trim().min(1).max(80),
+  text: z.string().trim().max(200).optional(),
+  link: linkUrl,
+  button: z.string().trim().max(30).optional(),
+});
+
+/** Uma faixa de produtos na página inicial. */
+const showcase = z.strictObject({
+  title: z.string().trim().min(1).max(60),
+  source: z.enum(["featured", "newest", "sale", "category"]),
+  category: z.string().regex(/^[a-z0-9-]{1,80}$/).nullable().default(null),
+  limit: z.int().min(1).max(12).default(4),
+});
+
+export type Banner = z.output<typeof banner>;
+export type Showcase = z.output<typeof showcase>;
+const defaultShowcases: Showcase[] = [{ title: "Destaques", source: "featured", category: null, limit: 3 }];
+
+/** Remetente das etiquetas. */
+const sender = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  document: legalDocument,
+  stateRegister: z.string().trim().max(20).optional(),
+  phone: z.string().trim().regex(/^\d{10,11}$/, "telefone só com números e DDD"),
+  email: z.email(),
+  address: z.string().trim().min(1).max(100),
+  number: z.string().trim().min(1).max(20),
+  complement: z.string().trim().max(60).optional(),
+  district: z.string().trim().min(1).max(60),
+  city: z.string().trim().min(1).max(60),
+  state: z.string().trim().regex(/^[A-Z]{2}$/),
+  zipCode: z.string().trim().regex(/^\d{8}$/, "CEP só com números"),
+});
+
+export type Sender = z.output<typeof sender>;
+
 const displaySettings = {
+  /** Unidades de venda a partir das quais o estoque aparece como baixo. */
+  "stock.low_alert": z.int().min(0).max(100_000),
+  "shipping.sender": sender,
+  "store.favicon_url": imageUrl,
+  "home.banners": z.array(banner).max(5),
+  "home.showcases": z.array(showcase).max(6),
   "store.name": text,
   "store.domain": text,
   "store.logo_url": imageUrl,
@@ -97,6 +147,9 @@ const displaySettings = {
 const ruleSettings = {
   "pricing.pix_discount_bps": basisPoints,
   "pricing.card_surcharge_bps": basisPoints,
+  // Quantas parcelas a loja assume os juros (a conta do Mercado Pago precisa estar assim). 1 = não mostrar.
+  "pricing.interest_free_installments": z.int().min(1).max(24),
+  "pricing.min_installment_cents": positiveInt,
   "stock.unit": stockUnit,
   "shipping.config": shippingConfigSchema,
   "checkout.reservation_ttl_minutes": positiveInt,
@@ -125,6 +178,12 @@ export type StoreConfig = {
   };
   theme: StoreTheme;
   analytics: AnalyticsConfig;
+  sender: Sender | null;
+  lowStockAlert: number;
+  faviconUrl: string | null;
+  banners: Banner[];
+  showcases: Showcase[];
+  installments: InstallmentRule;
   /** Taxas em pontos-base: 100 = 1%. */
   pricing: { pixDiscountBps: number; cardSurchargeBps: number };
   /** Padrão para produtos novos; cada produto guarda a própria unidade. */
@@ -181,6 +240,15 @@ export function parseStoreConfig(rows: readonly SettingRow[], env: StoreEnv = {}
       },
     },
     theme: { ...defaultTheme, ...colors },
+    faviconUrl: read("store.favicon_url") ?? null,
+    sender: read("shipping.sender") ?? null,
+    lowStockAlert: read("stock.low_alert") ?? 5,
+    banners: read("home.banners") ?? [],
+    showcases: read("home.showcases") ?? defaultShowcases,
+    installments: {
+      interestFree: read("pricing.interest_free_installments") ?? 1,
+      minInstallmentCents: read("pricing.min_installment_cents") ?? 500,
+    },
     analytics: {
       ga4Id: read("analytics.ga4_id") ?? null,
       metaPixelId: read("analytics.meta_pixel_id") ?? null,

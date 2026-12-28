@@ -11,15 +11,21 @@ export async function register() {
   const { releaseExpiredReservations } = await import("@skale/db/stock");
   const db = createDb(url);
 
-  const { cancelUnpaidOrders, startOrderWorkers } = await import("./lib/jobs");
+  const { cancelUnpaidOrders, queueStockAlerts, startOrderWorkers, syncShipments } = await import("./lib/jobs");
   // Sem a fila a loja continua vendendo; os avisos ficam gravados para depois.
   startOrderWorkers().catch((error: unknown) => console.error("Falha ao iniciar a fila de avisos", error));
+
+  // O rastreio muda devagar: a cada 15 minutos basta.
+  setInterval(() => {
+    syncShipments(db).catch((error: unknown) => console.error("Falha ao consultar o rastreio", error));
+  }, 15 * 60_000).unref();
 
   let canceling = false;
   setInterval(() => {
     releaseExpiredReservations(db).catch((error: unknown) => {
       console.error("Falha ao encerrar reservas vencidas", error);
     });
+    queueStockAlerts(db).catch((error: unknown) => console.error("Falha ao enfileirar avisos de estoque", error));
     // Uma rodada por vez: com o gateway lento, ela pode passar de um minuto.
     if (canceling) return;
     canceling = true;

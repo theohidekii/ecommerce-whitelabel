@@ -63,6 +63,7 @@ Regras garantidas pelo banco (`drizzle/0001_rules.sql`): saldo nunca negativo, r
 | `/`, `/produtos`, `/produto/[slug]`, `/carrinho`, `/checkout`, páginas legais | Visitante |
 | `/pedido/[token]` | Quem tem o token do pedido (é o mesmo do cookie do carrinho) |
 | `/entrar` | Equipe |
+| `/conta/desejos` | Cliente; lista de desejos na tabela `favorites` (`db/src/catalog.ts`) |
 | `/conta/*` | Cliente (cookie `account`); senha só por link de e-mail (`db/src/customers.ts`, fila `account.link`) |
 | `/admin/*` | Cada página e action chama `requireUser(área)`; o layout não protege |
 | `POST /api/webhooks/mercado-pago` | Mercado Pago, com assinatura HMAC |
@@ -97,6 +98,14 @@ Ordem das travas: pedido primeiro, depois os lotes em ordem de id (`lockOrder` e
 ## Cookies e medição
 
 `core/src/analytics.ts` (consentimento, páginas privadas, eventos), `components/cookie-consent.tsx`, `lib/tracking.ts` (carrega Google e Meta e desliga antes de endereços privados), `integracoes/src/ga4.ts` (compra paga pela fila `order.purchase`). **Nunca** medir `/pedido`, `/admin` ou `/entrar`.
+
+## Vitrine e buscadores
+
+`app/sitemap.ts`, `app/robots.ts`, `core/src/storefront.ts` (JSON-LD, WhatsApp, parcelas), `db/src/catalog.ts` (busca com `pg_trgm`, faixas), `app/api/busca`, `db/src/alerts.ts` (avise-me, enfileirado a cada minuto pelo `instrumentation.ts`), `app/admin/vitrine`.
+
+## Pós-venda\n\n`db/src/aftersales.ts` (avaliações, trocas, reembolsos, envios, link do pedido), `lib/refunds.ts`, `lib/shipments.ts`, `integracoes/src/melhor-envio-envios.ts` (só põe no carrinho; não compra etiqueta).\n\n## Gestão
+
+`db/src/reports.ts` (relatórios e exportação de pedidos), `db/src/import.ts` (planilha do catálogo), `core/src/csv.ts`, `core/src/totp.ts` e a parte de segundo fator em `db/src/auth.ts`.
 
 ## Convenções
 

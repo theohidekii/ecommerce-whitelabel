@@ -18,6 +18,7 @@ const textKeys = [
   ["contact.whatsapp", "WhatsApp"],
   ["contact.address", "Endereço"],
   ["shipping.policy_text", "Texto sobre a entrega"],
+  ["store.favicon_url", "Ícone da aba: endereço de uma imagem quadrada (https://...)"],
   ["analytics.ga4_id", "Google Analytics: ID da métrica (G-...). Vazio: desligado"],
   ["analytics.meta_pixel_id", "Meta Pixel: ID (só números). Vazio: desligado"],
   ["legal.name", "Razão social ou nome completo"],
@@ -36,6 +37,8 @@ async function saveAction(_state: ActionState, form: FormData) {
       "pricing.pix_discount_bps": read.optionalPercent("pix", "Desconto no PIX") ?? 0,
       "pricing.card_surcharge_bps": read.optionalPercent("card", "Acréscimo no cartão") ?? 0,
       "checkout.reservation_ttl_minutes": read.integer("ttl", "Validade da reserva"),
+      "stock.low_alert": read.integer("lowStock", "Estoque baixo"),
+      "pricing.interest_free_installments": read.integer("installments", "Parcelas sem juros"),
       "checkout.cancel_unpaid_after_hours": read.integer("cancelAfter", "Cancelar sem pagamento"),
     };
     const emptied: string[] = [];
@@ -52,6 +55,15 @@ async function saveAction(_state: ActionState, form: FormData) {
         throw new AdminError("A configuração de frete não é um JSON válido. Confira o exemplo no README.");
       }
     } else emptied.push("shipping.config");
+
+    const sender = read.text("sender");
+    if (sender) {
+      try {
+        input["shipping.sender"] = JSON.parse(sender);
+      } catch {
+        throw new AdminError("O remetente não é um JSON válido. Confira o exemplo no README.");
+      }
+    } else emptied.push("shipping.sender");
 
     let rows;
     try {
@@ -73,6 +85,7 @@ export default async function Settings() {
   };
   const number = (key: string) => (typeof stored.get(key) === "number" ? (stored.get(key) as number) : null);
   const shipping = stored.get("shipping.config");
+  const sender = stored.get("shipping.sender");
   const missing = missingLegalData(await getStoreConfig());
 
   return (
@@ -98,6 +111,8 @@ export default async function Settings() {
           <Field label="Desconto no PIX (%)" name="pix" inputMode="decimal" defaultValue={moneyValue(number("pricing.pix_discount_bps") ?? 0)} />
           <Field label="Acréscimo no cartão (%)" name="card" inputMode="decimal" defaultValue={moneyValue(number("pricing.card_surcharge_bps") ?? 0)} />
           <Field label="Reserva de estoque (min)" name="ttl" inputMode="numeric" required defaultValue={number("checkout.reservation_ttl_minutes") ?? 30} />
+          <Field label="Avisar estoque baixo a partir de (0 = não avisar)" name="lowStock" inputMode="numeric" required defaultValue={number("stock.low_alert") ?? 5} />
+          <Field label="Parcelas sem juros exibidas (1 = não mostrar)" name="installments" inputMode="numeric" required defaultValue={number("pricing.interest_free_installments") ?? 1} hint="Só informe se a conta do Mercado Pago assumir os juros dessas parcelas." />
           <Field label="Cancelar sem pagamento (horas; 0 = nunca)" name="cancelAfter" inputMode="numeric" required defaultValue={number("checkout.cancel_unpaid_after_hours") ?? 24} />
         </div>
         <Area
@@ -107,6 +122,14 @@ export default async function Settings() {
           spellCheck={false}
           hint="Origem, retirada, frete grátis e tabela por faixa de CEP. Exemplo no README."
           defaultValue={shipping ? JSON.stringify(shipping, null, 2) : ""}
+        />
+        <Area
+          label="Remetente das etiquetas (JSON)"
+          name="sender"
+          rows={8}
+          spellCheck={false}
+          hint="Nome, CNPJ ou CPF, telefone, e-mail e endereço de quem envia. Exemplo no README."
+          defaultValue={sender ? JSON.stringify(sender, null, 2) : ""}
         />
         <button type="submit" className={primaryButton}>
           Salvar

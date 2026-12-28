@@ -1,6 +1,7 @@
 "use server";
 
 import { personName } from "@skale/core";
+import { afterLogin } from "@/lib/after-login";
 import { AuthError, login, logout } from "@skale/db/auth";
 import { deleteAddress, setPasswordWithLink } from "@skale/db/customers";
 import { refresh } from "next/cache";
@@ -69,7 +70,7 @@ export async function customerLoginAction(_state: ActionState, form: FormData): 
     return { error: "E-mail ou senha incorretos. Depois de várias tentativas erradas, aguarde 15 minutos." };
   }
   await setCustomerCookie(result.token);
-  redirect("/conta");
+  redirect(afterLogin(text(form, "produto")));
 }
 
 export async function setPasswordAction(_state: ActionState, form: FormData): Promise<ActionState> {

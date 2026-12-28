@@ -10,9 +10,14 @@ export const metadata: Metadata = { title: "Painel", robots: { index: false } };
 const sections: { href: string; label: string; area: Area }[] = [
   { href: "/admin", label: "Resumo", area: "panel" },
   { href: "/admin/pedidos", label: "Pedidos", area: "orders" },
+  { href: "/admin/relatorios", label: "Relatórios", area: "settings" },
+  { href: "/admin/trocas", label: "Trocas", area: "orders" },
+  { href: "/admin/avaliacoes", label: "Avaliações", area: "catalog" },
   { href: "/admin/produtos", label: "Produtos", area: "catalog" },
+  { href: "/admin/planilhas", label: "Planilhas", area: "catalog" },
   { href: "/admin/categorias", label: "Categorias", area: "catalog" },
   { href: "/admin/cupons", label: "Cupons", area: "coupons" },
+  { href: "/admin/vitrine", label: "Vitrine", area: "settings" },
   { href: "/admin/configuracoes", label: "Configurações", area: "settings" },
   { href: "/admin/usuarios", label: "Equipe", area: "users" },
 ];
@@ -32,6 +37,9 @@ export default async function AdminLayout({ children }: { children: ReactNode })
               </Link>
             ))}
           <span className="ml-auto text-muted-foreground">{user.name}</span>
+          <Link href="/admin/seguranca" className="hover:underline">
+            Segundo fator
+          </Link>
           <Link href="/admin/senha" className="hover:underline">
             Senha
           </Link>

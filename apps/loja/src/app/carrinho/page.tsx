@@ -3,10 +3,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { ProductImage } from "@/components/product-image";
+import { ShippingEstimate } from "@/components/shipping-estimate";
 import { field, primaryButton, secondaryButton } from "@/components/ui";
 import { getCurrentCart } from "@/lib/cart";
 import { problemMessages } from "@skale/db/cart";
-import { applyCouponAction, removeCouponAction, removeItemAction, updateItemAction } from "./actions";
+import { cartEstimateAction, applyCouponAction, removeCouponAction, removeItemAction, updateItemAction } from "./actions";
 
 export const metadata: Metadata = { title: "Carrinho", robots: { index: false } };
 
@@ -143,6 +144,8 @@ export default async function CartPage() {
             </div>
           )}
         </dl>
+
+        <ShippingEstimate key={totals.totalCents} quote={cartEstimateAction} />
 
         {blocked ? (
           <p className="text-sm">Ajuste os itens marcados para continuar.</p>

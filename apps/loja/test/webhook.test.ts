@@ -91,3 +91,17 @@ describe("webhook do Mercado Pago", () => {
     expect(calls).toContain("apply:55:approved");
   });
 });
+
+describe("corpo grande", () => {
+  it("recusa com 413 sem ler tudo, com ou sem Content-Length", async () => {
+    const { deps, calls } = setup();
+    const big = "a".repeat(70 * 1024);
+    const url = "https://loja.example.test/api/webhooks/mercado-pago?data.id=55";
+    expect((await handleMercadoPagoWebhook(new Request(url, { method: "POST", body: big }), deps)).status).toBe(413);
+    const stream = new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(big)), c.close()) });
+    const chunked = new Request(url, { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    chunked.headers.delete("content-length");
+    expect((await handleMercadoPagoWebhook(chunked, deps)).status).toBe(413);
+    expect(calls).toEqual([]);
+  });
+});

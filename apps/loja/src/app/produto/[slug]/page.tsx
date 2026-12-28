@@ -3,10 +3,14 @@ import {
   formatQuantity,
   inheritSpecs,
   inheritText,
+  installmentOffer,
   isAvailable,
+  productJsonLd,
+  safeJsonLd,
   variantPriceCents,
   type SearchParams,
 } from "@skale/core";
+import { listProductReviews } from "@skale/db/aftersales";
 import { listRelatedProducts } from "@skale/db/catalog";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -14,11 +18,18 @@ import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { ProductGrid } from "@/components/product-grid";
 import { ProductImage } from "@/components/product-image";
+import { Reviews, Stars } from "@/components/reviews";
+import { ShippingEstimate } from "@/components/shipping-estimate";
 import { Track } from "@/components/track";
+import { WishButton } from "@/components/wish-button";
 import { field, primaryButton } from "@/components/ui";
-import { getProduct } from "@/lib/catalog";
+import { baseUrl } from "@/lib/base-url";
+import { getProduct, imageUrl } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
+import { accountsEnabled } from "@/lib/customer";
+import { getStoreConfig } from "@/lib/store-config";
 import { addItemAction } from "../../carrinho/actions";
+import { quoteProductAction, stockAlertAction } from "../actions";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<SearchParams> };
 
@@ -26,7 +37,20 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const product = await getProduct((await params).slug);
   if (!product) return {};
   const description = inheritText(product.shortDescription, product.description)?.slice(0, 160);
-  return { title: product.name, ...(description ? { description } : {}) };
+  const base = baseUrl(await getStoreConfig());
+  const cover = imageUrl((product.images.find((image) => image.isCover) ?? product.images[0])?.storageKey ?? null);
+  return {
+    title: product.name,
+    ...(description ? { description } : {}),
+    // Variantes e fotos são a mesma página para o buscador.
+    ...(base ? { alternates: { canonical: `${base}/produto/${product.slug}` } } : {}),
+    openGraph: {
+      title: product.name,
+      type: "website",
+      ...(description ? { description } : {}),
+      ...(cover ? { images: [cover] } : {}),
+    },
+  };
 }
 
 const chip = "rounded-md border px-3 py-2 text-sm";
@@ -62,11 +86,29 @@ export default async function ProductPage({ params, searchParams }: Props) {
   ].filter((row): row is [string, string] => typeof row[1] === "string" && row[1] !== "");
 
   const related = await listRelatedProducts(getDb(), product);
+  const store = await getStoreConfig();
+  const reviews = await listProductReviews(getDb(), product.id);
+  const base = baseUrl(store);
+  const cardCents = price + Math.round((price * store.pricing.cardSurchargeBps) / 10_000);
+  const installments = installmentOffer(cardCents, store.installments);
+  const jsonLd = productJsonLd({
+    name: product.name,
+    description,
+    sku: variant.sku,
+    brand: product.brand,
+    url: base ? `${base}/produto/${product.slug}` : null,
+    images: images.flatMap((image) => imageUrl(image.storageKey) ?? []),
+    priceCents: price,
+    inStock: available(variant),
+    rating: reviews.total > 0 ? { average: reviews.average, total: reviews.total } : null,
+  });
+  const minimum = quantity(product.minQuantity).replace(` ${product.unitSymbol}`, "").replaceAll(".", "");
   const href = (variantId: number, imageId?: number) =>
     `/produto/${product.slug}?variante=${variantId}${imageId ? `&foto=${imageId}` : ""}`;
 
   return (
     <div className="space-y-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }} />
       <Track name="view_item" lines={[{ sku: variant.sku, name: product.name, totalCents: price }]} />
       <nav aria-label="Caminho" className="text-sm text-muted-foreground">
         <Link href="/produtos" className="hover:underline">
@@ -103,6 +145,14 @@ export default async function ProductPage({ params, searchParams }: Props) {
           <div className="space-y-2">
             <h1 className="text-3xl font-semibold text-balance">{product.name}</h1>
             {product.shortDescription && <p className="text-muted-foreground">{product.shortDescription}</p>}
+            {reviews.total > 0 && (
+              <p className="text-sm">
+                <Stars value={reviews.average} />{" "}
+                <a href="#avaliacoes" className="underline">
+                  {reviews.total === 1 ? "1 avaliação" : `${reviews.total} avaliações`}
+                </a>
+              </p>
+            )}
           </div>
 
           <p>
@@ -111,6 +161,11 @@ export default async function ProductPage({ params, searchParams }: Props) {
             )}
             <strong className="text-3xl">{formatMoney(price)}</strong>
             <span className="text-muted-foreground"> por {product.unitSymbol}</span>
+            {installments && (
+              <span className="block text-sm text-muted-foreground">
+                no cartão em até {installments.count}x de {formatMoney(installments.cents)} sem juros, por {product.unitSymbol}
+              </span>
+            )}
           </p>
 
           {product.options.length > 0 && (
@@ -169,6 +224,35 @@ export default async function ProductPage({ params, searchParams }: Props) {
             </ActionForm>
           )}
 
+          {!available(variant) && accountsEnabled(store) && (
+            <ActionForm
+              key={`aviso-${variant.id}`}
+              action={stockAlertAction}
+              turnstileSiteKey={process.env.TURNSTILE_SITE_KEY}
+              className="flex flex-wrap items-end gap-3"
+            >
+              <input type="hidden" name="variantId" value={variant.id} />
+              <label className="space-y-1">
+                <span className="block text-sm font-medium">Avise-me quando chegar</span>
+                <input name="email" type="email" autoComplete="email" required placeholder="Seu e-mail" className={field} />
+              </label>
+              <button type="submit" className={primaryButton}>
+                Avisar
+              </button>
+              <p className="w-full text-xs text-muted-foreground">
+                Usamos o e-mail só para este aviso. Veja a{" "}
+                <Link href="/privacidade" className="underline">
+                  Política de privacidade
+                </Link>
+                .
+              </p>
+            </ActionForm>
+          )}
+
+          <ShippingEstimate key={variant.id} quote={quoteProductAction.bind(null, product.slug, variant.id, minimum)} />
+
+          <WishButton productId={product.id} slug={product.slug} />
+
           <dl className="divide-y divide-border border-y border-border text-sm">
             {attributes.map(([label, value]) => (
               <div key={label} className="flex justify-between gap-4 py-2">
@@ -187,6 +271,8 @@ export default async function ProductPage({ params, searchParams }: Props) {
           <p className="whitespace-pre-line">{description}</p>
         </section>
       )}
+
+      <Reviews {...reviews} />
 
       {related.length > 0 && (
         <section className="space-y-4">

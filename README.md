@@ -191,7 +191,7 @@ variáveis estiverem vazias.
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Verificação no checkout e no login |
 | `GA4_API_SECRET` | [Registrar a compra paga](#cookies-e-medição) no Google Analytics |
 | `TRUSTED_PROXIES` | Quantos proxies há na frente do app (padrão 1; com Cloudflare, 2) |
-| `CREDENTIALS_KEY` | Reservada para guardar segredos no banco; ainda não usada |
+| `CREDENTIALS_KEY` | Cifra o segredo do segundo fator. Trocar a chave desliga quem já usa |
 
 ## Configurar a loja
 
@@ -214,6 +214,9 @@ pelo painel, na hora.
 | `analytics.ga4_id`, `analytics.meta_pixel_id` | [Google Analytics e Meta Pixel](#cookies-e-medição) | Desligados, sem aviso de cookies |
 | `checkout.reservation_ttl_minutes` | Validade da reserva de estoque | 30 |
 | `checkout.cancel_unpaid_after_hours` | [Cancelar pedido sem pagamento](#pagamento) após estas horas (0 = nunca) | 24 |
+| `pricing.interest_free_installments`, `pricing.min_installment_cents` | "Em até Nx sem juros" no produto. Só informe o que a conta do Mercado Pago assume | Não mostra |
+| `store.favicon_url` | Ícone da aba | Sem ícone |
+| `home.banners`, `home.showcases` | Vitrine (editável em **Painel → Vitrine**) | Sem banners; 3 destaques |
 | `checkout.hold_limits` | [Limites de quem não pagou](#limites-de-quem-não-pagou) | 3 abertos, 10 por dia, sem teto de valor |
 
 O dono da loja edita nome, textos, contato, taxas, reserva e frete em **Painel → Configurações**.
@@ -394,10 +397,57 @@ Opcional para quem compra. Só aparece quando a loja tem **servidor de e-mail** 
 | `/conta/entrar` | Login do cliente (separado do da equipe) |
 | `/conta/recuperar` | Envia o link para trocar a senha |
 | `/conta` | Pedidos feitos com o e-mail da conta e endereços salvos |
+| `/conta/desejos` | Lista de desejos (até 100 produtos), salva pelo botão na página do produto |
 
 O link vale 2 horas, uma vez, com até 3 e-mails por hora por endereço. As telas respondem igual
 exista ou não a conta. Com a conta aberta, o checkout vem preenchido e guarda até 5 endereços. Ainda
 não há como o cliente excluir a conta sozinho: atenda o pedido direto no banco.
+
+## Vitrine e buscadores
+
+- **Busca:** por nome, marca, descrição, categoria e código, sem acentos e tolerando erro de digitação,
+  com sugestões no topo. Usa a extensão `pg_trgm` do PostgreSQL (criada pela migration).
+- **Google:** com `store.domain` preenchido há `/sitemap.xml`, `/robots.txt`, endereço canônico e dados
+  de produto. Cadastre o site no Google Search Console e envie o mapa.
+- **Avise-me:** aparece no produto esgotado quando há `SMTP_*` e domínio. O aviso é enviado uma vez.
+- **Frete:** pode ser calculado na página do produto e no carrinho. O botão do WhatsApp aparece
+  quando `contact.whatsapp` tem um número válido.
+
+## Pós-venda
+
+- **Envio:** com `MELHORENVIO_TOKEN` e o remetente preenchido, o pedido pago vai para o **carrinho** do
+  Melhor Envio. Você paga e imprime a etiqueta no site deles. A loja consulta o rastreio a cada 15
+  minutos e marca enviado e entregue. Sem a chave da nota fiscal, o envio vai como declaração de
+  conteúdo, que não substitui a nota de uma venda. Latam, Azul e Buslog pedem a agência de postagem,
+  que a loja ainda não envia.
+- **Reembolso:** só administradores, na tela do pedido, total ou parcial.
+- **Trocas e devoluções:** o cliente pede pelo link do pedido, depois do envio, até 90 dias após a
+  entrega. A loja responde em **Painel → Trocas**, e o cliente recebe e-mail.
+- **Avaliações:** só de pedidos entregues, publicadas depois de aprovadas em **Painel → Avaliações**.
+- **Achar meu pedido** (`/meu-pedido`): reenvia os links ao e-mail da compra. Precisa de SMTP e domínio.
+
+Remetente (`shipping.sender`):
+
+```json
+{ "name": "Loja", "document": "CNPJ ou CPF", "stateRegister": "ISENTO", "phone": "11988887777",
+  "email": "loja@exemplo.com", "address": "Rua", "number": "1", "district": "Centro",
+  "city": "São Paulo", "state": "SP", "zipCode": "01001000" }
+```
+
+## Gestão
+
+- **Relatórios** (administradores): vendas por período e por dia, ticket médio, mais vendidos, forma de
+  pagamento e estoque baixo (limite em Configurações). Não descontam taxas do Mercado Pago.
+- **Planilhas:** baixa e importa produtos em CSV (abre no Excel). A importação confere antes, é tudo ou
+  nada, atualiza pelo SKU e só soma estoque pela coluna `entrada_estoque`. Pedidos saem só para
+  administradores e cada download fica registrado.
+- **Segundo fator:** cada pessoa da equipe liga em **Segundo fator**, com um aplicativo autenticador.
+  Precisa de `CREDENTIALS_KEY` no servidor (32 bytes em base64). Perdeu o celular e os códigos de
+  recuperação? `pnpm admin senha email@exemplo.com` redefine a senha e desliga o segundo fator.
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
 
 ## Painel
 

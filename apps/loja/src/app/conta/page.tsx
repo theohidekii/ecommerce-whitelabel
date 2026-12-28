@@ -35,6 +35,12 @@ export default async function Account() {
         </form>
       </div>
 
+      <p>
+        <Link href="/conta/desejos" className="underline">
+          Minha lista de desejos
+        </Link>
+      </p>
+
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Meus pedidos</h2>
         {orders.length === 0 ? (

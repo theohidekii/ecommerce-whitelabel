@@ -5,6 +5,7 @@ import {
   legalPages,
   parseConsent,
   themeCssVariables,
+  whatsappLink,
 } from "@skale/core";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -14,6 +15,8 @@ import { countCartItems } from "@skale/db/cart";
 import skaleOnDark from "@/assets/skale-ai-horizontal-fundo-escuro.svg";
 import skaleOnLight from "@/assets/skale-ai-horizontal-fundo-claro.svg";
 import { CookieConsent } from "@/components/cookie-consent";
+import { SearchBox } from "@/components/search-box";
+import { WhatsappButton } from "@/components/whatsapp-button";
 import { getCartToken } from "@/lib/cart";
 import { accountsEnabled, getCustomer } from "@/lib/customer";
 import { getDb } from "@/lib/db";
@@ -24,8 +27,9 @@ import "./globals.css";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { name, domain } = await getStoreConfig();
+  const { name, domain, faviconUrl } = await getStoreConfig();
   return {
+    ...(faviconUrl ? { icons: { icon: faviconUrl, apple: faviconUrl } } : {}),
     title: { default: name, template: `%s | ${name}` },
     ...(domain && URL.canParse(`https://${domain}`) ? { metadataBase: new URL(`https://${domain}`) } : {}),
   };
@@ -60,10 +64,16 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 store.name
               )}
             </Link>
+            <SearchBox />
             <nav aria-label="Principal" className="flex gap-6">
               <Link href="/produtos" className="font-medium hover:underline">
                 Produtos
               </Link>
+              {customer && (
+                <Link href="/conta/desejos" className="font-medium hover:underline">
+                  Desejos
+                </Link>
+              )}
               {(customer || accountsEnabled(store)) && (
                 <Link href={customer ? "/conta" : "/conta/entrar"} className="font-medium hover:underline">
                   {customer ? "Minha conta" : "Entrar"}
@@ -77,6 +87,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">{children}</main>
+
+        {whatsappLink(whatsapp) && <WhatsappButton href={whatsappLink(whatsapp)!} />}
 
         <footer className="border-t border-border bg-muted text-sm text-muted-foreground">
           <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 sm:grid-cols-2">
@@ -97,6 +109,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             )}
           </div>
           <nav aria-label="Informações legais" className="mx-auto flex w-full max-w-6xl flex-wrap gap-x-6 gap-y-2 px-4 pb-8">
+            <Link href="/meu-pedido" className="hover:underline">
+              Achar meu pedido
+            </Link>
             {Object.values(legalPages).map((page) => (
               <Link key={page.path} href={page.path} className="hover:underline">
                 {page.title}

@@ -6,7 +6,14 @@ import { ProductGrid } from "@/components/product-grid";
 import { catalogHref } from "@/lib/catalog";
 import { getDb } from "@/lib/db";
 
-export const metadata: Metadata = { title: "Produtos" };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<SearchParams> }): Promise<Metadata> {
+  const query = parseCatalogQuery(await searchParams);
+  // Resultado de busca ou filtro não vai para o índice; a listagem e as categorias vão.
+  const filtered =
+    !!query.search || query.minPriceCents !== null || query.maxPriceCents !== null || query.onSale || query.inStock ||
+    query.featured || query.sort !== "name" || query.page > 1 || query.categories.length > 1;
+  return { title: "Produtos", ...(filtered ? { robots: { index: false, follow: true } } : {}) };
+}
 
 const sortLabels: Record<CatalogSort, string> = {
   name: "Nome",

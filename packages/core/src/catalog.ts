@@ -99,3 +99,9 @@ export function publicImageUrl(baseUrl: string | undefined, key: string | null) 
   if (!baseUrl || !key) return null;
   return `${baseUrl.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`;
 }
+
+/** Palavras da busca: sem acento, sem repetição e no máximo seis. */
+export function searchTerms(text: string): string[] {
+  const plain = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return [...new Set(plain.split(/\s+/).filter(Boolean))].slice(0, 6);
+}

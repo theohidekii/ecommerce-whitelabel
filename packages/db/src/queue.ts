@@ -11,6 +11,11 @@ export type OrderJob = { orderId: number; from: OrderStatus; to: OrderStatus };
 /** Pedido de link de senha. O link só é criado por quem envia: nunca fica na fila. */
 export type AccountJob = { email: string; name?: string | undefined };
 const ACCOUNT_QUEUE = "account.link";
+const STOCK_QUEUE = "stock.alert";
+const SHOP_QUEUE = "shop.mail";
+/** E-mails de pós-venda. O conteúdo é lido na hora do envio. */
+export type ShopMailJob = { kind: "links"; email: string } | { kind: "return"; returnId: number };
+export type StockJob = { email: string; productName: string; slug: string; variantId: number };
 type Change = OrderJob & { repeated?: boolean | undefined };
 
 const queueName: Record<NotificationJob, string> = {
@@ -40,7 +45,7 @@ export async function createOrderQueue(connectionString: string) {
   const boss = new PgBoss({ connectionString, migrate: false, createSchema: false });
   boss.on("error", (error) => console.error("Fila de avisos", error));
   await boss.start();
-  for (const name of [...Object.values(queueName), ACCOUNT_QUEUE]) {
+  for (const name of [...Object.values(queueName), ACCOUNT_QUEUE, STOCK_QUEUE, SHOP_QUEUE]) {
     await boss.createQueue(name);
   }
 
@@ -91,6 +96,32 @@ export async function createOrderQueue(connectionString: string) {
 
     async workAccountLinks(handler: (job: AccountJob) => Promise<void>, pollingIntervalSeconds = 2) {
       await boss.work<AccountJob>(ACCOUNT_QUEUE, { pollingIntervalSeconds }, async (batch) => {
+        for (const { data } of batch) await handler(data);
+      });
+    },
+
+    async sendStockAlert(tx: Transaction, job: StockJob) {
+      await boss.send(STOCK_QUEUE, job, { db: inTransaction(tx), retryLimit: 5, retryDelay: 60, retryBackoff: true });
+    },
+
+    async workStockAlerts(handler: (job: StockJob) => Promise<void>, pollingIntervalSeconds = 2) {
+      await boss.work<StockJob>(STOCK_QUEUE, { pollingIntervalSeconds }, async (batch) => {
+        for (const { data } of batch) await handler(data);
+      });
+    },
+
+    /** Com `tx`, o e-mail só existe se a mudança for gravada. */
+    async sendShopMail(job: ShopMailJob, tx?: Transaction) {
+      await boss.send(SHOP_QUEUE, job, {
+        ...(tx ? { db: inTransaction(tx) } : {}),
+        retryLimit: 3,
+        retryDelay: 60,
+        retryBackoff: true,
+      });
+    },
+
+    async workShopMail(handler: (job: ShopMailJob) => Promise<void>, pollingIntervalSeconds = 2) {
+      await boss.work<ShopMailJob>(SHOP_QUEUE, { pollingIntervalSeconds }, async (batch) => {
         for (const { data } of batch) await handler(data);
       });
     },

@@ -1,4 +1,5 @@
 import "server-only";
+import { AfterSalesError } from "@skale/db/aftersales";
 import { parseMoney, parseQuantity } from "@skale/core";
 import { AdminError } from "@skale/db/admin";
 import { AuthError } from "@skale/db/auth";
@@ -42,7 +43,7 @@ export async function attempt(run: () => Promise<unknown>): Promise<ActionState>
     await run();
   } catch (error) {
     if (
-      error instanceof AdminError ||
+      error instanceof AfterSalesError || error instanceof AdminError ||
       error instanceof AuthError ||
       error instanceof OrderError ||
       error instanceof StockError

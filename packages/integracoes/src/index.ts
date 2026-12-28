@@ -5,3 +5,4 @@ export * from "./mercado-pago";
 export * from "./email";
 export * from "./turnstile";
 export * from "./ga4";
+export * from "./melhor-envio-envios";

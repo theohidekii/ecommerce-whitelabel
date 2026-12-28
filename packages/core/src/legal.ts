@@ -122,7 +122,9 @@ const templates: Record<LegalKind, (store: StoreConfig) => LegalSection[]> = {
     section(
       "Quais dados coletamos",
       "Na compra: nome, e-mail, telefone, CPF e endereço de entrega, além dos itens e valores do pedido.",
-      "Se você criar uma conta (é opcional): nome, e-mail, a senha (guardada apenas de forma cifrada e irreversível) e os endereços usados, que você pode apagar na própria conta. A conta mostra os pedidos feitos com o mesmo e-mail.",
+      "Se você criar uma conta (é opcional): nome, e-mail, a senha (guardada apenas de forma cifrada e irreversível) e os endereços usados e os produtos salvos na lista de desejos, que você pode apagar na própria conta. A conta mostra os pedidos feitos com o mesmo e-mail.",
+      "Se você pedir o aviso de um produto esgotado, guardamos o e-mail e o produto só até enviar o aviso.",
+      "Se você avaliar um produto, publicamos a nota, o comentário, o seu primeiro nome e a inicial do sobrenome. Trocas e devoluções ficam registradas junto do pedido.",
       "Automaticamente: endereço IP e informações do navegador, para segurança e para limitar abusos.",
       "Os dados do cartão são digitados em um formulário do Mercado Pago. Esta loja não recebe nem guarda o número do cartão.",
     ),

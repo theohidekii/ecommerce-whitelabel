@@ -18,10 +18,15 @@ export async function loginAction(_state: ActionState, form: FormData): Promise<
   const result = await login(getDb(), {
     email: String(form.get("email") ?? "").slice(0, 200),
     password: String(form.get("password") ?? "").slice(0, 200),
+    code: String(form.get("code") ?? "").slice(0, 20),
+    secretKey: process.env.CREDENTIALS_KEY,
     ipAddress: ip === "desconhecido" ? null : ip,
     userAgent: requestHeaders.get("user-agent"),
   });
   if (!result.ok) {
+    if (result.reason === "code_required") {
+      return { error: "Informe a senha de novo junto com o código de verificação do seu aplicativo." };
+    }
     return { error: "E-mail ou senha incorretos. Depois de várias tentativas erradas, aguarde 15 minutos." };
   }
   await setSessionCookie(result.token);

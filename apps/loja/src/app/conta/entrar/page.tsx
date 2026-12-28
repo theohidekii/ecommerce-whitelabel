@@ -10,12 +10,14 @@ import { customerLoginAction } from "../actions";
 
 export const metadata: Metadata = { title: "Entrar na minha conta", robots: { index: false } };
 
-export default async function CustomerLogin() {
+export default async function CustomerLogin({ searchParams }: { searchParams: Promise<{ produto?: string }> }) {
+  const { produto } = await searchParams;
   if (await getCustomer()) redirect("/conta");
   return (
     <div className="mx-auto max-w-sm space-y-6">
       <h1 className="text-2xl font-semibold">Minha conta</h1>
       <ActionForm action={customerLoginAction} turnstileSiteKey={process.env.TURNSTILE_SITE_KEY} className="space-y-4">
+        {typeof produto === "string" && <input type="hidden" name="produto" value={produto} />}
         <Field label="E-mail" name="email" type="email" autoComplete="username" required />
         <Field label="Senha" name="password" type="password" autoComplete="current-password" required />
         <button type="submit" className={primaryButton}>

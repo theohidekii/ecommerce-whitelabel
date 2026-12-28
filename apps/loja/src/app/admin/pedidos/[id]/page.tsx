@@ -9,6 +9,7 @@ import { attempt, fields } from "@/lib/admin-form";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { orderHooks } from "@/lib/order-hooks";
+import { AdminAfterSales } from "./after-sales";
 
 const actionLabels: Record<string, string> = {
   paid_without_stock: "Pago sem estoque: separe manualmente ou reembolse",
@@ -19,6 +20,12 @@ const actionLabels: Record<string, string> = {
   order_expired: "Cancelado por falta de pagamento",
   order_shipped: "Marcado como enviado",
   order_delivered: "Marcado como entregue",
+  return_requested: "Cliente pediu troca ou devolução",
+  return_approved: "Troca ou devolução aprovada",
+  return_rejected: "Troca ou devolução recusada",
+  return_received: "Produto devolvido recebido",
+  return_finished: "Troca ou devolução concluída",
+  refund_requested: "Reembolso pedido pelo painel",
 };
 
 const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -44,7 +51,7 @@ async function orderAction(_state: ActionState, form: FormData) {
 }
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser("orders");
+  const user = await requireUser("orders");
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id)) notFound();
   const order = await getOrderById(getDb(), id);
@@ -102,6 +109,8 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           </details>
         )}
       </section>
+
+      <AdminAfterSales order={order} user={user} />
 
       <section className="space-y-1 text-sm">
         <h2 className="text-lg font-semibold">Cliente</h2>
